@@ -30,6 +30,7 @@ func chainNode(t *testing.T, height int64) (*httptest.Server, string) {
 	mux.HandleFunc("/status", func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, `{"result":{"node_info":{"network":"chain-1","other":{"tx_index":"on"}}}}`)
 	})
+	mux.HandleFunc("/cosmos.auth.v1beta1.Query/Params", func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Grpc-Status", "0") })
 	const path = "/cosmos.base.tendermint.v1beta1.Service/GetLatestBlock"
 	mux.Handle(path, connect.NewUnaryHandler(path, func(context.Context, *connect.Request[cmtv1beta1.GetLatestBlockRequest]) (*connect.Response[cmtv1beta1.GetLatestBlockResponse], error) {
 		return connect.NewResponse(&cmtv1beta1.GetLatestBlockResponse{Block: &cmttypes.Block{Header: &cmttypes.Header{Height: height}}}), nil

@@ -8,12 +8,15 @@
 // a node that stops answering or falls more than MaxLag blocks behind the best
 // configured node, and goes back to the first one after it has kept up for
 // ReturnAfter. It moves only to a node that has every block the node in use is
-// known to have, so a reader does not see the chain go back. When no node is
+// known to have, so a reader does not see the chain go back; when the chain
+// stands still, a node at the same height will do. When no node is
 // better, it stays: what the process does about a chain node that is behind
 // (it stops taking work) is unchanged.
 package nodeswitch
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,6 +55,14 @@ const (
 	// unseenBlocks is added to the last height read from a node that no longer
 	// answers: it may have served a few more blocks after that reading.
 	unseenBlocks = 5
+	// stillAfter is how long a node must have stayed at one height before it is
+	// taken to have no new block to give. Then nothing unseen is allowed for: a
+	// chain that has stopped would otherwise hold every reader on a dead node.
+	stillAfter = 15 * time.Second
+	// statePath is a small query of the committed state. A node that was
+	// restarted while the chain stands still answers /abci_info but no state
+	// query until its next block.
+	statePath = "/cosmos.auth.v1beta1.Query/Params"
 )
 
 // Node is one chain node: its CometBFT RPC and gRPC base URLs, each with the
@@ -90,7 +101,8 @@ type node struct {
 	leave      context.CancelFunc
 	rpc, grpc  *url.URL
 	inflight   atomic.Int64
-	height     uint64 // last height read from it
+	height     uint64    // last height read from it
+	since      time.Time // when that height was first read
 	readAt     time.Time
 	answered   bool // the last poll got a height
 	identityAt time.Time
@@ -408,6 +420,9 @@ func (s *Switch) read(ctx context.Context, n *node) {
 	}
 	n.answered, n.err = err == nil, err
 	if err == nil {
+		if h != n.height {
+			n.since = now
+		}
 		n.height, n.readAt = h, now
 	}
 }
@@ -422,6 +437,9 @@ func (s *Switch) move(ctx context.Context, to int, why string) bool {
 		time.Sleep(5 * time.Millisecond)
 	}
 	floor := from.height + unseenBlocks
+	if !target.since.IsZero() && s.cfg.Now().Sub(target.since) >= stillAfter {
+		floor = from.height
+	}
 	if h, err := s.height(ctx, from); err == nil {
 		floor = max(from.height, h)
 	}
@@ -540,6 +558,36 @@ func (s *Switch) identify(ctx context.Context, n *node) error {
 	}
 	if got := r.Result.NodeInfo.Other.TxIndex; got != "on" {
 		return fmt.Errorf("it does not index transactions (tx_index is %q, not \"on\"), so the result of a submission cannot be read from it", got)
+	}
+	if err := serves(ctx, n); err != nil {
+		return fmt.Errorf("it does not answer a query of its state: %w", err)
+	}
+	return nil
+}
+
+// serves asks n for its account parameters: an empty gRPC request, of whose
+// answer only the outcome matters.
+func serves(ctx context.Context, n *node) error {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.grpc.String()+statePath, bytes.NewReader(make([]byte, 5)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/grpc")
+	req.Header.Set("Te", "trailers")
+	resp, err := n.GRPCTransport.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		return err
+	}
+	// An answer without a message has its outcome in the header.
+	of := func(k string) string { return cmp.Or(resp.Trailer.Get(k), resp.Header.Get(k)) }
+	if code := of("Grpc-Status"); resp.StatusCode != http.StatusOK || code != "0" {
+		return fmt.Errorf("%s answered %s, grpc status %q: %s", statePath, resp.Status, code, of("Grpc-Message"))
 	}
 	return nil
 }
