@@ -365,15 +365,30 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 			return nil, err
 		}
 	}
+	// What AMD's and Google's servers hold may be out of reach. The rest is checked all the same, so
+	// that a gateway that is wrong anyway is reported as wrong and not as undecided.
+	var lacking error
 	expected.FirmwareEndorsement, err = loadFirmwareEndorsement(ctx, strings.TrimSpace(opts.FirmwareEndorsement), &bundle)
-	if err != nil {
+	if errors.Is(err, errUndecided) {
+		lacking = err
+	} else if err != nil {
 		return nil, err
 	}
 	expected.CRLBytes, err = loadCRL(ctx, strings.TrimSpace(opts.CRLFile), &bundle)
-	if err != nil {
+	if errors.Is(err, errUndecided) {
+		lacking = errors.Join(lacking, err)
+	} else if err != nil {
 		return nil, err
 	}
 	res, err := tee.VerifyAttestationBundle(&bundle, expected)
+	if errors.Is(err, tee.ErrCRLUnusable) {
+		lacking = errors.Join(lacking, fmt.Errorf("%w: %w", errUndecided, err))
+		expected.CRLBytes = nil
+		res, err = tee.VerifyAttestationBundle(&bundle, expected)
+	}
+	if err == nil {
+		err = lacking
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -430,7 +445,13 @@ func loadFirmwareEndorsement(ctx context.Context, source string, bundle *tee.Att
 	if err != nil || len(raw) != 48 {
 		return nil, fmt.Errorf("attestation has no valid measurement_hex")
 	}
-	return download(ctx, tee.FirmwareEndorsementURL([48]byte(raw)), maxFirmwareEndorsementBytes)
+	doc, err := download(ctx, tee.FirmwareEndorsementURL([48]byte(raw)), maxFirmwareEndorsementBytes)
+	var status *httpStatusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		// Google has no such document. The gateway chose the measurement, so this counts against it.
+		return nil, fmt.Errorf("Google endorses no firmware with measurement %s", bundle.MeasurementHex)
+	}
+	return doc, err
 }
 
 // loadCRL reads AMD's certificate revocation list from a file, or with "auto" downloads the one for
@@ -556,7 +577,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 		var onChainID string
 		onChainID, height, err = hdrReader.LatestBlockHeader(ctx)
 		if err != nil {
-			return fmt.Errorf("on-chain LatestBlockHeader: %w", err)
+			return fmt.Errorf("%w: on-chain LatestBlockHeader: %w", errUndecided, err)
 		}
 		if onChainID != "" {
 			if strings.TrimSpace(opts.ChainID) == "" {
@@ -568,16 +589,16 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	} else {
 		height, err = chain.LatestHeight(ctx)
 		if err != nil {
-			return fmt.Errorf("on-chain LatestHeight: %w", err)
+			return fmt.Errorf("%w: on-chain LatestHeight: %w", errUndecided, err)
 		}
 	}
 	if height == 0 {
-		return errors.New("on-chain LatestHeight returned 0")
+		return fmt.Errorf("%w: on-chain LatestHeight returned 0", errUndecided)
 	}
 	activeInSet := false
 	bSet, err := chain.QueryBuilderSetAtHeight(ctx, height)
 	if err != nil && !errors.Is(err, chaincli.ErrNotFound) {
-		return fmt.Errorf("on-chain QueryBuilderSetAtHeight(%d): %w", height, err)
+		return fmt.Errorf("%w: on-chain QueryBuilderSetAtHeight(%d): %w", errUndecided, height, err)
 	}
 	if err == nil {
 		for _, member := range bSet.Members {
@@ -595,7 +616,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 
 	bState, err := chain.QueryBuilder(ctx, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryBuilder(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryBuilder(%s): %w", errUndecided, addr, err)
 	}
 	if bState.Address != addr {
 		return fmt.Errorf("on-chain QueryBuilder owner mismatch: got %q, want %q", bState.Address, addr)
@@ -608,7 +629,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	}
 	desc, err := chain.QueryServiceDescriptor(ctx, servicekey.ParticipantBuilder, addr, bState.CurrentDescriptorVersion)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryServiceDescriptor(%s, v%d): %w", addr, bState.CurrentDescriptorVersion, err)
+		return fmt.Errorf("%w: on-chain QueryServiceDescriptor(%s, v%d): %w", errUndecided, addr, bState.CurrentDescriptorVersion, err)
 	}
 	if desc.ParticipantType != servicekey.ParticipantBuilder {
 		return fmt.Errorf("on-chain ServiceDescriptor participant_type mismatch: got %q, want %q", desc.ParticipantType, servicekey.ParticipantBuilder)
@@ -667,7 +688,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	}
 	svcPubBytes, _, err := servicekey.Current(ctx, chain, prefix, servicekey.ParticipantBuilder, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryCurrentServiceKey(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryCurrentServiceKey(%s): %w", errUndecided, addr, err)
 	}
 	onChainSvcHex := hex.EncodeToString(svcPubBytes)
 	if opts.ServicePubKeyHex == "" {
@@ -678,7 +699,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 
 	vrfRow, err := chain.QueryVrfKey(ctx, servicekey.ParticipantBuilder, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryVrfKey(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryVrfKey(%s): %w", errUndecided, addr, err)
 	}
 	activeVRFHex := hex.EncodeToString(vrfRow.ActivePubKey)
 	pendingVRFHex := hex.EncodeToString(vrfRow.PendingPubKey)

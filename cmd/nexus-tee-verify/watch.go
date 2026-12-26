@@ -334,12 +334,15 @@ func (w *watcher) refreshReleases(ctx context.Context) error {
 	sum := sha256.Sum256(payload)
 	id := hex.EncodeToString(sum[:])
 	switch {
-	case list.ChainID != w.opts.ChainID:
-		return fmt.Errorf("the release list is for chain %q, not %q", list.ChainID, w.opts.ChainID)
 	case list.Sequence < w.state.ReleaseSequence:
 		return fmt.Errorf("the release list has sequence %d, but %d was seen before", list.Sequence, w.state.ReleaseSequence)
 	case list.Sequence == w.state.ReleaseSequence && id != w.state.ReleasePayload:
 		return fmt.Errorf("two different release lists are signed with sequence %d", list.Sequence)
+	}
+	// A list that is not valid now must not replace one that is: its sequence would shut out the old
+	// one for good.
+	if err := list.CheckFor(w.opts.ChainID, w.now()); err != nil {
+		return err
 	}
 	w.releases, w.state.ReleaseSequence, w.state.ReleasePayload = list, list.Sequence, id
 	return nil

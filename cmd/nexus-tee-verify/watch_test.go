@@ -169,6 +169,30 @@ func TestWatchDoesNotTakeAnOlderReleaseList(t *testing.T) {
 	}
 }
 
+// A list with a wrong date must not take the place of one that is valid: its sequence would shut the
+// old one out.
+func TestWatchKeepsAValidListWhenANewOneIsNotValidNow(t *testing.T) {
+	r := newWatchRig(t)
+	r.want(r.round(0), exitPassed, "")
+	valid, err := os.ReadFile(r.w.opts.ReleaseList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seq, issued := range map[uint64]time.Duration{7: 24 * time.Hour, 8: -72 * time.Hour} {
+		now := r.now
+		r.now = now.Add(issued)
+		r.release(seq, "")
+		r.now = now
+		if round := r.round(time.Minute); round.exitCode() != exitIncomplete || round.ReleaseSequence != 1 || len(round.Gateways) != 2 {
+			t.Fatalf("list %d: %+v", seq, round)
+		}
+	}
+	if err := os.WriteFile(r.w.opts.ReleaseList, valid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.want(r.round(time.Minute), exitPassed, "")
+}
+
 func TestWatchNoticesAChainNodeThatStandsStill(t *testing.T) {
 	r := newWatchRig(t)
 	r.round(0)

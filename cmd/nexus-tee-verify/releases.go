@@ -60,8 +60,17 @@ func loadReleaseList(ctx context.Context, opts verifyOptions) (*tee.ReleaseList,
 	return tee.OpenReleaseList(raw, keys, opts.ReleaseThreshold)
 }
 
-// download fetches a document whose signature the caller checks. A failure says nothing about the
-// gateway.
+type httpStatusError struct {
+	url  string
+	code int
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("GET %s returned HTTP %d", e.url, e.code)
+}
+
+// download fetches a document whose signature the caller checks. Every failure is errUndecided: it
+// says nothing about the gateway.
 func download(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -72,13 +81,8 @@ func download(ctx context.Context, url string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %w", errUndecided, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
-		// The document does not exist. The gateway chooses which one is asked for, so this counts
-		// against it.
-		return nil, fmt.Errorf("GET %s returned HTTP %d", url, resp.StatusCode)
-	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: GET %s returned HTTP %d", errUndecided, url, resp.StatusCode)
+		return nil, fmt.Errorf("%w: %w", errUndecided, &httpStatusError{url: url, code: resp.StatusCode})
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {

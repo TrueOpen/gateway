@@ -66,6 +66,10 @@ Check one gateway with `--release-list <file or URL> --release-key <public key>`
 It reports a gateway that fails, that stops offering an attestation it offered before, or that is unreachable for longer than
 `--grace`. Use a chain node you run: it names the gateways and their keys.
 
+Alert on `tee_watch_round_errors`, on the age of `tee_watch_last_round_timestamp_seconds` and on
+`tee_watch_release_list_expiry_timestamp_seconds` as well as on `tee_watch_alerts`: when no gateway could be judged,
+`tee_watch_alerts` is 0. `--listen` has no access control; keep it on a private address.
+
 ## What the operator controls
 
 Three instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
