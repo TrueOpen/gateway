@@ -52,9 +52,11 @@ type Readiness struct {
 
 // Status is the status file.
 type Status struct {
-	WrittenAt   time.Time           `json:"written_at"`
-	Readiness   Readiness           `json:"readiness"`
-	Drain       *drain.Status       `json:"drain,omitempty"`
+	WrittenAt time.Time     `json:"written_at"`
+	Readiness Readiness     `json:"readiness"`
+	Drain     *drain.Status `json:"drain,omitempty"`
+	// Intake is "open" or "closed", absent without an intake switch.
+	Intake      string              `json:"intake,omitempty"`
 	Diagnostics any                 `json:"diagnostics,omitempty"`
 	Metrics     opsmetrics.Snapshot `json:"metrics"`
 }
@@ -64,7 +66,9 @@ type Config struct {
 	DataDir string
 	// Drain is the operator's drain; nil when this Builder does not dispatch (drain requests are
 	// then refused in the log).
-	Drain  *drain.Controller
+	Drain *drain.Controller
+	// Intake is the switch for new orders; nil without one.
+	Intake *Intake
 	Checks []Check
 	// Diagnostics gathers the diagnostics; nil gathers none.
 	Diagnostics func(ctx context.Context) any
@@ -119,7 +123,11 @@ func (m *Monitor) Start(context.Context) error {
 	m.tickMu.Lock()
 	m.takeRequest(ctx)
 	m.tickMu.Unlock()
-	m.wg.Add(1)
+	m.wg.Add(2)
+	go func() {
+		defer m.wg.Done()
+		m.cfg.Intake.Run(ctx)
+	}()
 	go func() {
 		defer m.wg.Done()
 		m.Tick(ctx)
@@ -158,6 +166,12 @@ func (m *Monitor) Tick(ctx context.Context) Status {
 		d := m.cfg.Drain.Check(checkCtx)
 		cancel()
 		status.Drain = &d
+	}
+	if m.cfg.Intake != nil {
+		status.Intake = IntakeOpen
+		if m.cfg.Intake.Closed() {
+			status.Intake = IntakeClosed
+		}
 	}
 	status.Readiness = m.check(ctx)
 	m.readiness.Store(&status.Readiness)
@@ -208,8 +222,16 @@ func (m *Monitor) check(ctx context.Context) Readiness {
 	checks := m.cfg.Checks
 	if m.cfg.Drain != nil {
 		checks = append(checks, Check{Name: "drain", Run: func(context.Context) error {
-			if m.cfg.Drain.Draining() {
+			if m.cfg.Drain.Requested() {
 				return errors.New("draining: no new work is taken")
+			}
+			return nil
+		}})
+	}
+	if m.cfg.Intake != nil {
+		checks = append(checks, Check{Name: "intake", Run: func(context.Context) error {
+			if m.cfg.Intake.Closed() {
+				return errors.New("order intake is closed: no new work is taken")
 			}
 			return nil
 		}})
