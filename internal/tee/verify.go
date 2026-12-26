@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -814,7 +815,22 @@ func ParseCRLs(raw []byte) ([]*x509.RevocationList, error) {
 	return []*x509.RevocationList{rl}, nil
 }
 
+// ErrCRLUnusable means that the revocation list itself is wrong, expired or incomplete. It says
+// nothing about the machine: the caller supplied the list.
+var ErrCRLUnusable = errors.New("the certificate revocation list cannot be used")
+
+// errCertRevoked means that a usable list names a certificate of the machine.
+var errCertRevoked = errors.New("certificate revoked")
+
 func verifyOfflineCRLs(rawCRL []byte, roots *AMDRootChain, vcek *x509.Certificate, verifyNow time.Time) error {
+	err := checkOfflineCRLs(rawCRL, roots, vcek, verifyNow)
+	if err != nil && !errors.Is(err, errCertRevoked) {
+		return fmt.Errorf("%w: %w", ErrCRLUnusable, err)
+	}
+	return err
+}
+
+func checkOfflineCRLs(rawCRL []byte, roots *AMDRootChain, vcek *x509.Certificate, verifyNow time.Time) error {
 	crls, err := ParseCRLs(rawCRL)
 	if err != nil {
 		return err
@@ -881,13 +897,13 @@ func verifyOfflineCRLs(rawCRL []byte, roots *AMDRootChain, vcek *x509.Certificat
 			continue
 		}
 		if roots.ASK.SerialNumber != nil && entry.SerialNumber.Cmp(roots.ASK.SerialNumber) == 0 {
-			return fmt.Errorf("AMD intermediate ASK certificate (serial %s) is revoked in CRL[%d]",
+			return fmt.Errorf("%w: AMD intermediate ASK certificate (serial %s) is revoked in CRL[%d]", errCertRevoked,
 				roots.ASK.SerialNumber.Text(16), arkIndex)
 		}
 		// When no separate ASK CRL exists (AMD KDS unified root CRL mode where ASK lacks CRLSign),
 		// ARK's root CRL also covers VCEK revocations.
 		if askCRL == nil && vcek.SerialNumber != nil && entry.SerialNumber.Cmp(vcek.SerialNumber) == 0 {
-			return fmt.Errorf("VCEK leaf certificate (serial %s) is revoked in CRL[%d]",
+			return fmt.Errorf("%w: VCEK leaf certificate (serial %s) is revoked in CRL[%d]", errCertRevoked,
 				vcek.SerialNumber.Text(16), arkIndex)
 		}
 	}
@@ -896,7 +912,7 @@ func verifyOfflineCRLs(rawCRL []byte, roots *AMDRootChain, vcek *x509.Certificat
 	if askCRL != nil {
 		for _, entry := range askCRL.RevokedCertificateEntries {
 			if entry.SerialNumber != nil && vcek.SerialNumber != nil && entry.SerialNumber.Cmp(vcek.SerialNumber) == 0 {
-				return fmt.Errorf("VCEK leaf certificate (serial %s) is revoked in CRL[%d]",
+				return fmt.Errorf("%w: VCEK leaf certificate (serial %s) is revoked in CRL[%d]", errCertRevoked,
 					vcek.SerialNumber.Text(16), askIndex)
 			}
 		}

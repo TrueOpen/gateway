@@ -16,6 +16,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -309,4 +311,111 @@ func TestVerifierCLILiveHTTPSWithChainDiscoveryAndTamperDetection(t *testing.T) 
 	}, tamperedChain); err == nil || !strings.Contains(err.Error(), "TLS SPKI pin mismatch") {
 		t.Fatalf("expected TLS SPKI pin mismatch on HTTPS handshake, got %v", err)
 	}
+
+	// 5. What says nothing about the gateway leaves it undecided: a chain node that does not answer, a
+	// revocation list that cannot be used or had, Google's server. A gateway that is wrong stays wrong.
+	crl := func(name string, next time.Time, revoked ...x509.RevocationListEntry) string {
+		der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: now.Add(-time.Hour), NextUpdate: next,
+			SignatureAlgorithm: x509.SHA384WithRSAPSS, RevokedCertificateEntries: revoked}, arkCert, arkPriv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(tmpDir, name)
+		if err := os.WriteFile(path, der, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good := crl("good.crl", now.Add(time.Hour))
+	expired := crl("expired.crl", now.Add(-time.Minute))
+	revoked := crl("revoked.crl", now.Add(time.Hour), x509.RevocationListEntry{SerialNumber: vcekTpl.SerialNumber, RevocationTime: now.Add(-time.Hour)})
+	garbage := filepath.Join(tmpDir, "garbage.crl")
+	_ = os.WriteFile(garbage, []byte("<html>busy</html>"), 0o600)
+	answers := map[string]int{}
+	transport := http.DefaultClient.Transport
+	http.DefaultClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: answers[r.URL.Host], Body: io.NopCloser(strings.NewReader("busy")), Request: r}, nil
+	})
+	defer func() { http.DefaultClient.Transport = transport }()
+	const amd, google = "kdsintf.amd.com", "storage.googleapis.com"
+	for _, tc := range []struct {
+		name, crl, endorsement string
+		binary                 [32]byte
+		answer                 int
+		chainErr               string
+		pass, undecided        bool
+	}{
+		{name: "usable list", crl: good, binary: binHash, pass: true},
+		{name: "certificate revoked", crl: revoked, binary: binHash},
+		{name: "expired list", crl: expired, binary: binHash, undecided: true},
+		{name: "damaged list", crl: garbage, binary: binHash, undecided: true},
+		{name: "damaged list, wrong gateway", crl: garbage, binary: badBin},
+		{name: "AMD answers 403", crl: "auto", answer: 403, binary: binHash, undecided: true},
+		{name: "AMD answers 404", crl: "auto", answer: 404, binary: binHash, undecided: true},
+		{name: "AMD answers 403, wrong gateway", crl: "auto", answer: 403, binary: badBin},
+		{name: "Google answers 403", endorsement: "auto", answer: 403, binary: binHash, undecided: true},
+		{name: "Google has no such firmware", endorsement: "auto", answer: 404, binary: binHash},
+		{name: "chain height", chainErr: "LatestHeight", binary: binHash, undecided: true},
+		{name: "chain set", chainErr: "QueryBuilderSetAtHeight", binary: binHash, undecided: true},
+		{name: "chain gateway", chainErr: "QueryBuilder", binary: binHash, undecided: true},
+		{name: "chain descriptor", chainErr: "QueryServiceDescriptor", binary: binHash, undecided: true},
+		{name: "chain service key", chainErr: "QueryCurrentServiceKey", binary: binHash, undecided: true},
+		{name: "chain VRF key", chainErr: "QueryVrfKey", binary: binHash, undecided: true},
+	} {
+		answers[amd], answers[google] = tc.answer, tc.answer
+		_, err := executeVerify(context.Background(), verifyOptions{
+			ChainID: "trueopen-testnet-1", BuilderAddress: opSG.Address(), MeasurementHex: hex.EncodeToString(meas[:]), ProductLine: "Milan",
+			BinarySHA256Hex: hex.EncodeToString(tc.binary[:]), RootCertChainPEM: rootPEMFile, AllowPrivateIP: true, Timeout: 10 * time.Second,
+			CRLFile: tc.crl, FirmwareEndorsement: tc.endorsement, StaticQuote: true, // the gateway limits how often it answers a nonce
+		}, failingChain{chain, tc.chainErr})
+		if (err == nil) != tc.pass || errors.Is(err, errUndecided) != tc.undecided {
+			t.Errorf("%s: pass %v, undecided %v: %v", tc.name, err == nil, errors.Is(err, errUndecided), err)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// failingChain is a chain node that does not answer one of the queries.
+type failingChain struct {
+	fakeOnChainRegistry
+	fails string
+}
+
+func (c failingChain) fail(query string) error {
+	if c.fails == query {
+		return errors.New("rpc error: code = Unavailable")
+	}
+	return nil
+}
+
+func (c failingChain) LatestHeight(ctx context.Context) (uint64, error) {
+	return 100, c.fail("LatestHeight")
+}
+
+func (c failingChain) QueryBuilderSetAtHeight(ctx context.Context, h uint64) (chaincli.BuilderSet, error) {
+	set, _ := c.fakeOnChainRegistry.QueryBuilderSetAtHeight(ctx, h)
+	return set, c.fail("QueryBuilderSetAtHeight")
+}
+
+func (c failingChain) QueryBuilder(ctx context.Context, addr string) (chaincli.BuilderState, error) {
+	b, _ := c.fakeOnChainRegistry.QueryBuilder(ctx, addr)
+	return b, c.fail("QueryBuilder")
+}
+
+func (c failingChain) QueryServiceDescriptor(ctx context.Context, kind, addr string, v uint64) (chaincli.ServiceDescriptorState, error) {
+	d, _ := c.fakeOnChainRegistry.QueryServiceDescriptor(ctx, kind, addr, v)
+	return d, c.fail("QueryServiceDescriptor")
+}
+
+func (c failingChain) QueryCurrentServiceKey(ctx context.Context, kind, addr string) (chaincli.ServiceKeyState, error) {
+	k, _ := c.fakeOnChainRegistry.QueryCurrentServiceKey(ctx, kind, addr)
+	return k, c.fail("QueryCurrentServiceKey")
+}
+
+func (c failingChain) QueryVrfKey(ctx context.Context, kind, addr string) (chaincli.VrfKey, error) {
+	k, _ := c.fakeOnChainRegistry.QueryVrfKey(ctx, kind, addr)
+	return k, c.fail("QueryVrfKey")
 }

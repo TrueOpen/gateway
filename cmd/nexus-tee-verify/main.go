@@ -68,6 +68,9 @@ type verifyOptions struct {
 	MinTCBSpec             string
 	CRLFile                string
 	NonceHex               string
+	ReleaseList            string
+	ReleaseKeys            []string
+	ReleaseThreshold       int
 	StaticQuote            bool
 	AllowPendingVRF        bool
 	AllowPrivateIP         bool
@@ -84,6 +87,7 @@ type verifyOptions struct {
 	pendingVRFPubKeyHex  string
 	vrfSlotHint          string
 	onChainActiveBuilder bool
+	releases             *tee.ReleaseList
 	lookupIP             func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
@@ -92,6 +96,12 @@ func main() {
 }
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "watch" {
+		return runWatch(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "release" {
+		return runRelease(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("nexus-tee-verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -113,10 +123,11 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.BinarySHA256Hex, "binary-sha256", "", "Expected 32-byte hex SHA-256 of the nexus binary; compared with what the machine reports about itself, which never proves the running code")
 	fs.StringVar(&opts.ProductLine, "product-line", "", "Expected AMD EPYC product line (Milan, Genoa, or Turin; required when --min-tcb is set)")
 	fs.StringVar(&opts.MinTCBSpec, "min-tcb", "", "Minimum acceptable firmware/microcode TCB floor (e.g. bl=4,tee=0,snp=31,ucode=225)")
-	fs.StringVar(&opts.CRLFile, "crl-file", "", "Optional PEM or DER X.509 CRL file signed by AMD ARK/ASK for offline revocation checks")
+	fs.StringVar(&opts.CRLFile, "crl-file", "", "PEM or DER X.509 CRL file signed by AMD ARK/ASK, or \"auto\" to download it from AMD (the signature is checked against the AMD root)")
 	fs.StringVar(&opts.NonceHex, "nonce", "", "Explicit 32-byte hex challenge nonce (default: auto-generate fresh 32B cryptographic nonce on live --url)")
 	fs.BoolVar(&opts.StaticQuote, "static", false, "Fetch cached static attestation without ?nonce challenge")
 	fs.BoolVar(&opts.AllowPendingVRF, "allow-pending-vrf", true, "Accept on-chain PendingPubKey during epoch transition")
+	addReleaseFlags(fs, &opts)
 	fs.BoolVar(&opts.AllowPrivateIP, "allow-private-ip", false, "Allow loopback or private network addresses when connecting to --url (local integration only)")
 	fs.BoolVar(&opts.AllowInsecureChainGRPC, "allow-insecure-chain-grpc", false, "Allow non-TLS remote --chain-grpc endpoint (not recommended)")
 	fs.BoolVar(&opts.AllowInactiveBuilder, "allow-inactive-builder", false, "Allow verifying a registered Builder that is not in the active BuilderSet")
@@ -151,7 +162,14 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout)
 	defer cancel()
 
-	res, err := executeVerifyWithOutput(ctx, opts, nil, stderr)
+	var err error
+	if opts.ReleaseList != "" {
+		opts.releases, _, err = loadReleaseList(ctx, opts)
+	}
+	var res *tee.VerificationResult
+	if err == nil {
+		res, err = executeVerifyWithOutput(ctx, opts, nil, stderr)
+	}
 	if err != nil {
 		if opts.JSONOutput {
 			out, _ := json.Marshal(map[string]any{"verified": false, "error": err.Error()})
@@ -221,15 +239,6 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 			return nil, fmt.Errorf("parse --min-tcb: %w", err)
 		}
 		minTCB = &parsedTCB
-	}
-
-	var crlBytes []byte
-	if crlPath := strings.TrimSpace(opts.CRLFile); crlPath != "" {
-		rawCRL, err := os.ReadFile(crlPath)
-		if err != nil {
-			return nil, fmt.Errorf("read --crl-file: %w", err)
-		}
-		crlBytes = rawCRL
 	}
 
 	// 1. Resolve on-chain registered Builder keys and active BuilderSet status if --chain-grpc (or injected customChain) is provided.
@@ -322,18 +331,12 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 			return nil, err
 		}
 	}
-	endorsement, err := loadFirmwareEndorsement(ctx, strings.TrimSpace(opts.FirmwareEndorsement), &bundle)
-	if err != nil {
-		return nil, err
-	}
-
 	rejected, err := loadRejectedMeasurements(opts.RejectMeasurements)
 	if err != nil {
 		return nil, err
 	}
 	expected := tee.ExpectedPolicy{
 		Image:                image,
-		FirmwareEndorsement:  endorsement,
 		RejectedMeasurements: rejected,
 		ChainID:              opts.ChainID,
 		BuilderAddress:       opts.BuilderAddress,
@@ -346,7 +349,6 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 		BinarySHA256Hex:      opts.BinarySHA256Hex,
 		ProductLine:          opts.ProductLine,
 		MinTCBParts:          minTCB,
-		CRLBytes:             crlBytes,
 		ExpectedNonceHex:     expectedNonce,
 		AllowAnyNonce:        opts.BundleFile != "" && expectedNonce == "" && !opts.StaticQuote,
 		RequireLivePeerTLS:   requireLivePeerTLS,
@@ -355,7 +357,38 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 		OnChainActiveBuilder: opts.onChainActiveBuilder,
 		TrustedRootChain:     customRoots,
 	}
+	if opts.releases != nil {
+		if err := opts.releases.CheckFor(opts.ChainID, time.Now()); err != nil {
+			return nil, fmt.Errorf("%w: %w", errUndecided, err)
+		}
+		if err := opts.releases.Apply(&bundle, &expected); err != nil {
+			return nil, err
+		}
+	}
+	// What AMD's and Google's servers hold may be out of reach. The rest is checked all the same, so
+	// that a gateway that is wrong anyway is reported as wrong and not as undecided.
+	var lacking error
+	expected.FirmwareEndorsement, err = loadFirmwareEndorsement(ctx, strings.TrimSpace(opts.FirmwareEndorsement), &bundle)
+	if errors.Is(err, errUndecided) {
+		lacking = err
+	} else if err != nil {
+		return nil, err
+	}
+	expected.CRLBytes, err = loadCRL(ctx, strings.TrimSpace(opts.CRLFile), &bundle)
+	if errors.Is(err, errUndecided) {
+		lacking = errors.Join(lacking, err)
+	} else if err != nil {
+		return nil, err
+	}
 	res, err := tee.VerifyAttestationBundle(&bundle, expected)
+	if errors.Is(err, tee.ErrCRLUnusable) {
+		lacking = errors.Join(lacking, fmt.Errorf("%w: %w", errUndecided, err))
+		expected.CRLBytes = nil
+		res, err = tee.VerifyAttestationBundle(&bundle, expected)
+	}
+	if err == nil {
+		err = lacking
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +398,10 @@ func executeVerifyWithOutput(ctx context.Context, opts verifyOptions, customChai
 	return res, nil
 }
 
-const maxFirmwareEndorsementBytes = 64 << 10
+const (
+	maxFirmwareEndorsementBytes = 64 << 10
+	maxCRLBytes                 = 1 << 20
+)
 
 // loadRejectedMeasurements reads --reject-measurements. A line it cannot read is an error: skipping
 // it would accept what the caller wanted refused.
@@ -409,19 +445,33 @@ func loadFirmwareEndorsement(ctx context.Context, source string, bundle *tee.Att
 	if err != nil || len(raw) != 48 {
 		return nil, fmt.Errorf("attestation has no valid measurement_hex")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tee.FirmwareEndorsementURL([48]byte(raw)), nil)
+	doc, err := download(ctx, tee.FirmwareEndorsementURL([48]byte(raw)), maxFirmwareEndorsementBytes)
+	var status *httpStatusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		// Google has no such document. The gateway chose the measurement, so this counts against it.
+		return nil, fmt.Errorf("Google endorses no firmware with measurement %s", bundle.MeasurementHex)
+	}
+	return doc, err
+}
+
+// loadCRL reads AMD's certificate revocation list from a file, or with "auto" downloads the one for
+// the bundle's product line. Its signature and its dates are checked with the bundle.
+func loadCRL(ctx context.Context, source string, bundle *tee.AttestationBundle) ([]byte, error) {
+	if source == "" {
+		return nil, nil
+	}
+	if source != "auto" {
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			return nil, fmt.Errorf("read --crl-file: %w", err)
+		}
+		return raw, nil
+	}
+	product, err := tee.CanonicalProductLine(bundle.ProductLine)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("download firmware endorsement: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Google publishes no firmware endorsement for measurement %s (HTTP %d)", bundle.MeasurementHex, resp.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxFirmwareEndorsementBytes))
+	return download(ctx, "https://kdsintf.amd.com/vcek/v1/"+product+"/crl", maxCRLBytes)
 }
 
 func validateChainGRPCAddr(addr string, allowInsecure bool, warnOut io.Writer) error {
@@ -485,6 +535,9 @@ func validateMandatoryVerificationAnchors(opts verifyOptions) error {
 	if opts.MeasurementIsFullImage && strings.TrimSpace(opts.MeasurementHex) == "" {
 		return errors.New("--measurement-is-full-image requires --measurement")
 	}
+	if opts.releases != nil && (opts.ImageManifestFile != "" || opts.MinTCBSpec != "" || opts.ProductLine != "") {
+		return errors.New("--release-list already sets the image, the product line and the TCB floor; do not pass --image-manifest, --product-line or --min-tcb with it")
+	}
 	if opts.AllowUnpinned {
 		return nil
 	}
@@ -509,8 +562,8 @@ func validateMandatoryVerificationAnchors(opts verifyOptions) error {
 			"incomplete identity anchors (missing %s): pass --chain-grpc with --builder-address (or supply all 5 identity flags), or explicitly pass --allow-unpinned for unpinned hardware-only inspection",
 			strings.Join(missingIdentity, ", "))
 	}
-	if strings.TrimSpace(opts.BinarySHA256Hex) == "" && strings.TrimSpace(opts.MeasurementHex) == "" && strings.TrimSpace(opts.ImageManifestFile) == "" {
-		return errors.New("missing code integrity anchor: specify --image-manifest, --measurement or --binary-sha256 (or explicitly pass --allow-unpinned for unpinned hardware-only inspection)")
+	if strings.TrimSpace(opts.BinarySHA256Hex) == "" && strings.TrimSpace(opts.MeasurementHex) == "" && strings.TrimSpace(opts.ImageManifestFile) == "" && opts.releases == nil {
+		return errors.New("missing code integrity anchor: specify --release-list, --image-manifest, --measurement or --binary-sha256 (or explicitly pass --allow-unpinned for unpinned hardware-only inspection)")
 	}
 	return nil
 }
@@ -524,7 +577,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 		var onChainID string
 		onChainID, height, err = hdrReader.LatestBlockHeader(ctx)
 		if err != nil {
-			return fmt.Errorf("on-chain LatestBlockHeader: %w", err)
+			return fmt.Errorf("%w: on-chain LatestBlockHeader: %w", errUndecided, err)
 		}
 		if onChainID != "" {
 			if strings.TrimSpace(opts.ChainID) == "" {
@@ -536,16 +589,16 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	} else {
 		height, err = chain.LatestHeight(ctx)
 		if err != nil {
-			return fmt.Errorf("on-chain LatestHeight: %w", err)
+			return fmt.Errorf("%w: on-chain LatestHeight: %w", errUndecided, err)
 		}
 	}
 	if height == 0 {
-		return errors.New("on-chain LatestHeight returned 0")
+		return fmt.Errorf("%w: on-chain LatestHeight returned 0", errUndecided)
 	}
 	activeInSet := false
 	bSet, err := chain.QueryBuilderSetAtHeight(ctx, height)
 	if err != nil && !errors.Is(err, chaincli.ErrNotFound) {
-		return fmt.Errorf("on-chain QueryBuilderSetAtHeight(%d): %w", height, err)
+		return fmt.Errorf("%w: on-chain QueryBuilderSetAtHeight(%d): %w", errUndecided, height, err)
 	}
 	if err == nil {
 		for _, member := range bSet.Members {
@@ -563,7 +616,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 
 	bState, err := chain.QueryBuilder(ctx, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryBuilder(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryBuilder(%s): %w", errUndecided, addr, err)
 	}
 	if bState.Address != addr {
 		return fmt.Errorf("on-chain QueryBuilder owner mismatch: got %q, want %q", bState.Address, addr)
@@ -576,7 +629,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	}
 	desc, err := chain.QueryServiceDescriptor(ctx, servicekey.ParticipantBuilder, addr, bState.CurrentDescriptorVersion)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryServiceDescriptor(%s, v%d): %w", addr, bState.CurrentDescriptorVersion, err)
+		return fmt.Errorf("%w: on-chain QueryServiceDescriptor(%s, v%d): %w", errUndecided, addr, bState.CurrentDescriptorVersion, err)
 	}
 	if desc.ParticipantType != servicekey.ParticipantBuilder {
 		return fmt.Errorf("on-chain ServiceDescriptor participant_type mismatch: got %q, want %q", desc.ParticipantType, servicekey.ParticipantBuilder)
@@ -635,7 +688,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 	}
 	svcPubBytes, _, err := servicekey.Current(ctx, chain, prefix, servicekey.ParticipantBuilder, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryCurrentServiceKey(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryCurrentServiceKey(%s): %w", errUndecided, addr, err)
 	}
 	onChainSvcHex := hex.EncodeToString(svcPubBytes)
 	if opts.ServicePubKeyHex == "" {
@@ -646,7 +699,7 @@ func populateExpectedFromChain(ctx context.Context, chain chainIdentityReader, o
 
 	vrfRow, err := chain.QueryVrfKey(ctx, servicekey.ParticipantBuilder, addr)
 	if err != nil {
-		return fmt.Errorf("on-chain QueryVrfKey(%s): %w", addr, err)
+		return fmt.Errorf("%w: on-chain QueryVrfKey(%s): %w", errUndecided, addr, err)
 	}
 	activeVRFHex := hex.EncodeToString(vrfRow.ActivePubKey)
 	pendingVRFHex := hex.EncodeToString(vrfRow.PendingPubKey)
@@ -802,7 +855,7 @@ func fetchLiveAttestationWithDialOpts(ctx context.Context, rawURL, nonceHex, pin
 			sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
 			gotHex := hex.EncodeToString(sum[:])
 			if wantPin != "" && gotHex != wantPin {
-				return fmt.Errorf("TLS SPKI pin mismatch: peer presented %s, on-chain expected %s", gotHex, wantPin)
+				return &pinMismatchError{got: gotHex, want: wantPin}
 			}
 			return nil
 		},
@@ -878,22 +931,29 @@ func fetchLiveAttestationWithDialOpts(ctx context.Context, rawURL, nonceHex, pin
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("fetch %s: %w", targetURL, err)
+		var pin *pinMismatchError
+		if errors.As(err, &pin) {
+			return nil, nil, fmt.Errorf("fetch %s: %w", targetURL, err)
+		}
+		return nil, nil, fmt.Errorf("%w: fetch %s: %w", errUnreachable, targetURL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil, fmt.Errorf("%w: GET %s returned HTTP 404", errNoAttestation, targetURL)
+	}
 	if resp.StatusCode != http.StatusOK {
 		errPreview, _ := io.ReadAll(io.LimitReader(resp.Body, maxHTTPErrorPreviewBytes+64))
 		summary := summarizeHTTPErrorBody(errPreview, maxHTTPErrorPreviewBytes)
 		if summary == "" {
-			return nil, nil, fmt.Errorf("GET %s returned HTTP %d", targetURL, resp.StatusCode)
+			return nil, nil, fmt.Errorf("%w: GET %s returned HTTP %d", errUnreachable, targetURL, resp.StatusCode)
 		}
-		return nil, nil, fmt.Errorf("GET %s returned HTTP %d: %s", targetURL, resp.StatusCode, summary)
+		return nil, nil, fmt.Errorf("%w: GET %s returned HTTP %d: %s", errUnreachable, targetURL, resp.StatusCode, summary)
 	}
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxLiveAttestationResponseBytes+1))
 	if readErr != nil {
-		return nil, nil, fmt.Errorf("read attestation body: %w", readErr)
+		return nil, nil, fmt.Errorf("%w: read attestation body: %w", errUnreachable, readErr)
 	}
 	if len(body) > maxLiveAttestationResponseBytes {
 		return nil, nil, fmt.Errorf("attestation response body exceeds %d-byte limit", maxLiveAttestationResponseBytes)
