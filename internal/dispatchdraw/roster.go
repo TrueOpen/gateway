@@ -156,3 +156,13 @@ func servesProfile(h *taskv1.StandingHandraiseV1, p Profile) bool {
 	}
 	return false
 }
+
+// PoolRoster is a roster of every member of pool, for a decision that depends on the pool alone.
+// It has no text and no hash, so no ticket can bind it.
+func PoolRoster(pool *Pool) *Roster {
+	r := &Roster{members: pool.Members, bySlot: make(map[uint32]dispatch.RosterMember, len(pool.Members))}
+	for _, m := range pool.Members {
+		r.bySlot[m.Slot] = m
+	}
+	return r
+}

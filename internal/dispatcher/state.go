@@ -160,8 +160,11 @@ type orderState struct {
 	BoundChangeHeight uint64 `json:"bound_change_height"`
 	// NewRound is set when the next ticket must open a new round (a retry or a voiding binding
 	// change); otherwise the last stored round goes on.
-	NewRound bool         `json:"new_round,omitempty"`
-	Rounds   []roundState `json:"rounds,omitempty"`
+	NewRound bool `json:"new_round,omitempty"`
+	// Resent is set while a failed sequence that was sent again has not opened its next round:
+	// the round opens only if the stored order still follows the session's sticky state.
+	Resent bool         `json:"resent,omitempty"`
+	Rounds []roundState `json:"rounds,omitempty"`
 
 	// Windows are the claim, rebuttal and challenge windows of the params the session froze, as
 	// read when the order was taken; its evidence is kept through them.
