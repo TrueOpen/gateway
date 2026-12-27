@@ -118,8 +118,6 @@ type Config struct {
 	// ConfirmMemoryBytes bounds the memory of the confirmations in progress
 	// (C4 code audit round 3 R3): each holds about three times its envelope.
 	ConfirmMemoryBytes uint64
-	// MaterialLockRule reads the chain's material_lock_rule; nil is rule 0.
-	MaterialLockRule func(context.Context) uint32
 }
 
 func (c *Config) defaults() {

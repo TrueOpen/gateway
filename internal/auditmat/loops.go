@@ -51,8 +51,6 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Chains without the rule do not know the commitment fields.
-	byWorker := s.cfg.MaterialLockRule != nil && s.cfg.MaterialLockRule(ctx) == MaterialLockRuleWorker
 	msg := &taskv1.MsgBatchAttestMaterialReceipts{SubmitterAddress: tx.Address()}
 	var sent []OutboxEntry
 	for _, e := range entries {
@@ -84,7 +82,9 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 			IsReupload: e.IsReupload, AuditKeyFingerprint: fp,
 		}
 		wait := uint64(OutboxResendAfter)
-		if byWorker {
+		// The rule of the task itself, fixed when it was sampled. A chain without
+		// the rule does not know the commitment fields.
+		if view.GetPanel().GetJudge().GetMaterialCheckVersion() != 0 {
 			attached, err := s.attachCommitment(item, e)
 			if err != nil {
 				return 0, err

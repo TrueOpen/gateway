@@ -25,11 +25,7 @@ import (
 // MsgBatchAttestMaterialReceipts item. Every Task Builder with a copy attests,
 // and the chain lists them as holders. Under rule 0 nothing here is used.
 
-const (
-	commitmentPrefix = "c4/commitment/"
-	// MaterialLockRuleWorker is material_lock_rule 1.
-	MaterialLockRuleWorker = uint32(1)
-)
+const commitmentPrefix = "c4/commitment/"
 
 // Commitment is the stored form of a Worker's commitment, one per task.
 type Commitment struct {

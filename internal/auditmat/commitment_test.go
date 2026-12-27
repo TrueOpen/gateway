@@ -27,11 +27,11 @@ func newCommitRig(t *testing.T) *commitRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	rule := func(context.Context) uint32 { return MaterialLockRuleWorker }
-	r.svc = New(Config{ChainID: "c4-chain", BuilderOperator: builderOp, Now: r.svc.cfg.Now, MaterialLockRule: rule}, r.chain, r.keys, nil, nil, nil, st, nil, nil, nil)
+	r.svc = New(Config{ChainID: "c4-chain", BuilderOperator: builderOp, Now: r.svc.cfg.Now}, r.chain, r.keys, nil, nil, nil, st, nil, nil, nil)
 	c := &commitRig{authRig: r, task: bytes.Repeat([]byte{1}, 32), bundle: bytes.Repeat([]byte{2}, 32), fp: bytes.Repeat([]byte{3}, 32)}
 	view := lockedView(c.task, taskv1.V1MaterialPhaseV1_V1_MATERIAL_PHASE_V1_AWAITING_UPLOAD, nil)
 	view.Material.Worker = workerOp
+	view.Panel = &taskv1.V1PanelAssignmentState{Judge: &taskv1.V1JudgeSnapshotV1{MaterialCheckVersion: 1}}
 	r.chain.views[hex.EncodeToString(c.task)] = view
 	return c
 }
@@ -145,10 +145,10 @@ func TestOutboxCarriesTheCommitmentAndEveryHolderAttests(t *testing.T) {
 	}
 }
 
-// On a chain whose rule is 0 the new fields are never sent.
+// The new fields are never sent for a task sampled under rule 0.
 func TestOutboxOmitsTheCommitmentUnderRuleZero(t *testing.T) {
 	c := newCommitRig(t)
-	c.svc.cfg.MaterialLockRule = nil
+	c.chain.view(c.task).Panel.Judge.MaterialCheckVersion = 0
 	if err := c.submit(c.commitment(t, nil)); err != nil {
 		t.Fatal(err)
 	}
