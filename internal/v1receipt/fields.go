@@ -76,7 +76,8 @@ func FieldsFromOutcome(o billingcheck.TaskBillingOutcome, found bool, receiptUni
 	return f
 }
 
-// FixedUnits is VERIFIED with the receipt's own quantity (SourceFixedUnits).
+// FixedUnits is VERIFIED with the receipt's own quantity (SourceFixedUnits). The caller has found
+// the output file in the local store.
 func FixedUnits(receiptUnits uint64) Fields {
 	return Fields{Status: taskv1.BillingCheckStatusV1_BILLING_CHECK_STATUS_V1_VERIFIED, Units: receiptUnits,
 		Reason: "diffusion_order_work_units", Source: SourceFixedUnits}

@@ -98,6 +98,12 @@ type Outcomes interface {
 	LookupSessionTaskOutcome(sessionID, taskID string) (billingcheck.TaskBillingOutcome, bool)
 }
 
+// Outputs is this Builder's task data store (taskdata.Service).
+type Outputs interface {
+	// HoldsDiffusionOutput reports whether the complete output file with this hash is stored here.
+	HoldsDiffusionOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error)
+}
+
 // Coord is what the outbox asks of the coordinator.
 type Coord interface {
 	V1Mode(ctx context.Context, taskID string) (bool, error)
@@ -121,6 +127,8 @@ type Deps struct {
 	Submit coordinator.V1ReceiptSubmitter
 	// Outcomes may be nil (billing check off): every text receipt then takes the fallback.
 	Outcomes Outcomes
+	// Outputs may be nil (no task data store): image and video receipts then take the fallback.
+	Outputs Outputs
 	// Force is the coordinator's forced-audit source (probe orders); nil forces nothing.
 	Force func(taskID string) bool
 	// Ops is the operator's budgeted forced audit; nil when off.

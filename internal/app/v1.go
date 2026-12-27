@@ -16,6 +16,7 @@ import (
 	"github.com/TrueOpen/nexus/internal/kv"
 	"github.com/TrueOpen/nexus/internal/opsmetrics"
 	"github.com/TrueOpen/nexus/internal/servicekey"
+	"github.com/TrueOpen/nexus/internal/taskdata"
 	"github.com/TrueOpen/nexus/internal/v1events"
 )
 
@@ -50,6 +51,8 @@ type v1Wiring struct {
 	events *v1events.Bus
 	// material is the C4 material plane; nil unless audit_material.enabled.
 	material *c4Material
+	// outputs is the task data service; nil when it is not configured.
+	outputs *taskdata.Service
 
 	// Filled by the registration functions.
 	modules     []module

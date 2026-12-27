@@ -1253,7 +1253,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	// (app/v1.go). With v1.events off and no package enabled it starts nothing.
 	v1w := &v1Wiring{log: log, cfg: &cfg, store: store, selfAddr: selfAddr, taskChain: taskChain,
 		submitter: taskSubmitter, coord: coord, orderPath: orderPath, attempts: attempts,
-		ring: serviceRing, keys: keyCache, metrics: metrics, billing: billingSvc, material: c4.material}
+		ring: serviceRing, keys: keyCache, metrics: metrics, billing: billingSvc, material: c4.material, outputs: taskService}
 	if err := newV1Wiring(v1w); err != nil {
 		if fastTrackHandler != nil {
 			fastTrackHandler.Close()

@@ -580,6 +580,35 @@ func (s *Service) MarkDiffusionOutputReady(ctx context.Context, sessionID, taskI
 	return err
 }
 
+// HoldsDiffusionOutput reports whether this Builder stores the complete version-3 diffusion OUTPUT
+// of the task with this content hash. The store checked the size and hash when it was committed.
+func (s *Service) HoldsDiffusionOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error) {
+	if len(outputHash) != sha256.Size {
+		return false, nil
+	}
+	raw, found, err := s.store.backend.GetWithError(
+		kv.NSTaskDataObjectIndex, objectIndexKey(sessionID, taskID, ObjectKindOutput))
+	if err != nil || !found {
+		return false, err
+	}
+	var key ObjectKey
+	if err := json.Unmarshal(raw, &key); err != nil {
+		return false, err
+	}
+	if key.ContentHash != hex.EncodeToString(outputHash) {
+		return false, nil
+	}
+	meta, err := s.store.Metadata(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return (meta.State == StateStored || meta.State == StateReady) &&
+		meta.Receipt != nil && IsDiffusionReceipt(*meta.Receipt), nil
+}
+
 // DiscardUnacceptedDiffusionOutput removes a StateStored diffusion OUTPUT (and its confirmation
 // record and unreferenced blob) if the dispatch record was refused or the attempt was replaced
 // before chain admission.
