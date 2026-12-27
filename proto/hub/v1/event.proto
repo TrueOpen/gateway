@@ -231,6 +231,9 @@ message EventServiceUnbondingStarted {
   string operator = 2;
   shared.v1.Amount amount = 3;
   uint64 mature_height = 4;
+  // UNIX seconds; zero when the entry matures by mature_height, which is zero
+  // otherwise.
+  uint64 mature_time = 5;
 }
 
 // EventRewardEpochClosed is event code 21. Phase 0 requires fields 2 through 5

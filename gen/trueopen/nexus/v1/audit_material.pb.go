@@ -22,6 +22,89 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SubmitMaterialCommitmentRequestV1 carries the signed commitment; it needs no
+// signature of its own.
+type SubmitMaterialCommitmentRequestV1 struct {
+	state         protoimpl.MessageState         `protogen:"open.v1"`
+	Commitment    *v1.WorkerMaterialCommitmentV1 `protobuf:"bytes,1,opt,name=commitment,proto3" json:"commitment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitMaterialCommitmentRequestV1) Reset() {
+	*x = SubmitMaterialCommitmentRequestV1{}
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitMaterialCommitmentRequestV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitMaterialCommitmentRequestV1) ProtoMessage() {}
+
+func (x *SubmitMaterialCommitmentRequestV1) ProtoReflect() protoreflect.Message {
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitMaterialCommitmentRequestV1.ProtoReflect.Descriptor instead.
+func (*SubmitMaterialCommitmentRequestV1) Descriptor() ([]byte, []int) {
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *SubmitMaterialCommitmentRequestV1) GetCommitment() *v1.WorkerMaterialCommitmentV1 {
+	if x != nil {
+		return x.Commitment
+	}
+	return nil
+}
+
+// SubmitMaterialCommitmentResponseV1 is empty: the commitment is stored.
+type SubmitMaterialCommitmentResponseV1 struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitMaterialCommitmentResponseV1) Reset() {
+	*x = SubmitMaterialCommitmentResponseV1{}
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitMaterialCommitmentResponseV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitMaterialCommitmentResponseV1) ProtoMessage() {}
+
+func (x *SubmitMaterialCommitmentResponseV1) ProtoReflect() protoreflect.Message {
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitMaterialCommitmentResponseV1.ProtoReflect.Descriptor instead.
+func (*SubmitMaterialCommitmentResponseV1) Descriptor() ([]byte, []int) {
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{1}
+}
+
 // AuditUploadTicketRequestV1 is signed under TRUEOPEN_C4_UPLOAD_TICKET_REQUEST_V1
 // by the winner Worker's current Cortex service key.
 type AuditUploadTicketRequestV1 struct {
@@ -45,7 +128,7 @@ type AuditUploadTicketRequestV1 struct {
 
 func (x *AuditUploadTicketRequestV1) Reset() {
 	*x = AuditUploadTicketRequestV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[0]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57,7 +140,7 @@ func (x *AuditUploadTicketRequestV1) String() string {
 func (*AuditUploadTicketRequestV1) ProtoMessage() {}
 
 func (x *AuditUploadTicketRequestV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[0]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70,7 +153,7 @@ func (x *AuditUploadTicketRequestV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditUploadTicketRequestV1.ProtoReflect.Descriptor instead.
 func (*AuditUploadTicketRequestV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{0}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *AuditUploadTicketRequestV1) GetSchemaVersion() uint32 {
@@ -154,7 +237,7 @@ type AuditHeaderV1 struct {
 
 func (x *AuditHeaderV1) Reset() {
 	*x = AuditHeaderV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[1]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -166,7 +249,7 @@ func (x *AuditHeaderV1) String() string {
 func (*AuditHeaderV1) ProtoMessage() {}
 
 func (x *AuditHeaderV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[1]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -179,7 +262,7 @@ func (x *AuditHeaderV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditHeaderV1.ProtoReflect.Descriptor instead.
 func (*AuditHeaderV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{1}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AuditHeaderV1) GetName() string {
@@ -211,7 +294,7 @@ type AuditUploadTicketResponseV1 struct {
 
 func (x *AuditUploadTicketResponseV1) Reset() {
 	*x = AuditUploadTicketResponseV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[2]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -223,7 +306,7 @@ func (x *AuditUploadTicketResponseV1) String() string {
 func (*AuditUploadTicketResponseV1) ProtoMessage() {}
 
 func (x *AuditUploadTicketResponseV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[2]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -236,7 +319,7 @@ func (x *AuditUploadTicketResponseV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditUploadTicketResponseV1.ProtoReflect.Descriptor instead.
 func (*AuditUploadTicketResponseV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{2}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AuditUploadTicketResponseV1) GetUploadNonce() []byte {
@@ -300,7 +383,7 @@ type AuditUploadConfirmRequestV1 struct {
 
 func (x *AuditUploadConfirmRequestV1) Reset() {
 	*x = AuditUploadConfirmRequestV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[3]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -312,7 +395,7 @@ func (x *AuditUploadConfirmRequestV1) String() string {
 func (*AuditUploadConfirmRequestV1) ProtoMessage() {}
 
 func (x *AuditUploadConfirmRequestV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[3]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -325,7 +408,7 @@ func (x *AuditUploadConfirmRequestV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditUploadConfirmRequestV1.ProtoReflect.Descriptor instead.
 func (*AuditUploadConfirmRequestV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{3}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AuditUploadConfirmRequestV1) GetSchemaVersion() uint32 {
@@ -419,7 +502,7 @@ type AuditUploadConfirmResponseV1 struct {
 
 func (x *AuditUploadConfirmResponseV1) Reset() {
 	*x = AuditUploadConfirmResponseV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[4]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -431,7 +514,7 @@ func (x *AuditUploadConfirmResponseV1) String() string {
 func (*AuditUploadConfirmResponseV1) ProtoMessage() {}
 
 func (x *AuditUploadConfirmResponseV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[4]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -444,7 +527,7 @@ func (x *AuditUploadConfirmResponseV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditUploadConfirmResponseV1.ProtoReflect.Descriptor instead.
 func (*AuditUploadConfirmResponseV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{4}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AuditUploadConfirmResponseV1) GetReceipt() *v1.SignedMaterialReceiptV1 {
@@ -479,7 +562,7 @@ type AuditDownloadRequestV1 struct {
 
 func (x *AuditDownloadRequestV1) Reset() {
 	*x = AuditDownloadRequestV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[5]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +574,7 @@ func (x *AuditDownloadRequestV1) String() string {
 func (*AuditDownloadRequestV1) ProtoMessage() {}
 
 func (x *AuditDownloadRequestV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[5]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +587,7 @@ func (x *AuditDownloadRequestV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditDownloadRequestV1.ProtoReflect.Descriptor instead.
 func (*AuditDownloadRequestV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{5}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AuditDownloadRequestV1) GetSchemaVersion() uint32 {
@@ -582,7 +665,7 @@ type AuditDownloadResponseV1 struct {
 
 func (x *AuditDownloadResponseV1) Reset() {
 	*x = AuditDownloadResponseV1{}
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[6]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -594,7 +677,7 @@ func (x *AuditDownloadResponseV1) String() string {
 func (*AuditDownloadResponseV1) ProtoMessage() {}
 
 func (x *AuditDownloadResponseV1) ProtoReflect() protoreflect.Message {
-	mi := &file_nexus_v1_audit_material_proto_msgTypes[6]
+	mi := &file_nexus_v1_audit_material_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -607,7 +690,7 @@ func (x *AuditDownloadResponseV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditDownloadResponseV1.ProtoReflect.Descriptor instead.
 func (*AuditDownloadResponseV1) Descriptor() ([]byte, []int) {
-	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{6}
+	return file_nexus_v1_audit_material_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AuditDownloadResponseV1) GetGetUrl() string {
@@ -663,7 +746,12 @@ var File_nexus_v1_audit_material_proto protoreflect.FileDescriptor
 
 const file_nexus_v1_audit_material_proto_rawDesc = "" +
 	"\n" +
-	"\x1dnexus/v1/audit_material.proto\x12\bnexus.v1\x1a\x1etask/v1/msg_verification.proto\"\xc1\x03\n" +
+	"\x1dnexus/v1/audit_material.proto\x12\bnexus.v1\x1a\x1etask/v1/msg_verification.proto\"h\n" +
+	"!SubmitMaterialCommitmentRequestV1\x12C\n" +
+	"\n" +
+	"commitment\x18\x01 \x01(\v2#.task.v1.WorkerMaterialCommitmentV1R\n" +
+	"commitment\"$\n" +
+	"\"SubmitMaterialCommitmentResponseV1\"\xc1\x03\n" +
 	"\x1aAuditUploadTicketRequestV1\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x19\n" +
 	"\bchain_id\x18\x02 \x01(\tR\achainId\x12\x17\n" +
@@ -719,8 +807,9 @@ const file_nexus_v1_audit_material_proto_rawDesc = "" +
 	"\vbundle_hash\x18\x05 \x01(\fR\n" +
 	"bundleHash\x12*\n" +
 	"\x11bundle_size_bytes\x18\x06 \x01(\x04R\x0fbundleSizeBytes\x12\x1b\n" +
-	"\taudit_key\x18\a \x01(\fR\bauditKey2\xc6\x02\n" +
-	"\x14AuditMaterialService\x12e\n" +
+	"\taudit_key\x18\a \x01(\fR\bauditKey2\xbd\x03\n" +
+	"\x14AuditMaterialService\x12u\n" +
+	"\x18SubmitMaterialCommitment\x12+.nexus.v1.SubmitMaterialCommitmentRequestV1\x1a,.nexus.v1.SubmitMaterialCommitmentResponseV1\x12e\n" +
 	"\x16IssueAuditUploadTicket\x12$.nexus.v1.AuditUploadTicketRequestV1\x1a%.nexus.v1.AuditUploadTicketResponseV1\x12k\n" +
 	"\x1aConfirmAuditMaterialUpload\x12%.nexus.v1.AuditUploadConfirmRequestV1\x1a&.nexus.v1.AuditUploadConfirmResponseV1\x12Z\n" +
 	"\x13GetAuditDownloadURL\x12 .nexus.v1.AuditDownloadRequestV1\x1a!.nexus.v1.AuditDownloadResponseV1B9Z7github.com/TrueOpen/nexus/gen/trueopen/nexus/v1;nexusv1b\x06proto3"
@@ -737,31 +826,37 @@ func file_nexus_v1_audit_material_proto_rawDescGZIP() []byte {
 	return file_nexus_v1_audit_material_proto_rawDescData
 }
 
-var file_nexus_v1_audit_material_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_nexus_v1_audit_material_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_nexus_v1_audit_material_proto_goTypes = []any{
-	(*AuditUploadTicketRequestV1)(nil),   // 0: nexus.v1.AuditUploadTicketRequestV1
-	(*AuditHeaderV1)(nil),                // 1: nexus.v1.AuditHeaderV1
-	(*AuditUploadTicketResponseV1)(nil),  // 2: nexus.v1.AuditUploadTicketResponseV1
-	(*AuditUploadConfirmRequestV1)(nil),  // 3: nexus.v1.AuditUploadConfirmRequestV1
-	(*AuditUploadConfirmResponseV1)(nil), // 4: nexus.v1.AuditUploadConfirmResponseV1
-	(*AuditDownloadRequestV1)(nil),       // 5: nexus.v1.AuditDownloadRequestV1
-	(*AuditDownloadResponseV1)(nil),      // 6: nexus.v1.AuditDownloadResponseV1
-	(*v1.SignedMaterialReceiptV1)(nil),   // 7: task.v1.SignedMaterialReceiptV1
+	(*SubmitMaterialCommitmentRequestV1)(nil),  // 0: nexus.v1.SubmitMaterialCommitmentRequestV1
+	(*SubmitMaterialCommitmentResponseV1)(nil), // 1: nexus.v1.SubmitMaterialCommitmentResponseV1
+	(*AuditUploadTicketRequestV1)(nil),         // 2: nexus.v1.AuditUploadTicketRequestV1
+	(*AuditHeaderV1)(nil),                      // 3: nexus.v1.AuditHeaderV1
+	(*AuditUploadTicketResponseV1)(nil),        // 4: nexus.v1.AuditUploadTicketResponseV1
+	(*AuditUploadConfirmRequestV1)(nil),        // 5: nexus.v1.AuditUploadConfirmRequestV1
+	(*AuditUploadConfirmResponseV1)(nil),       // 6: nexus.v1.AuditUploadConfirmResponseV1
+	(*AuditDownloadRequestV1)(nil),             // 7: nexus.v1.AuditDownloadRequestV1
+	(*AuditDownloadResponseV1)(nil),            // 8: nexus.v1.AuditDownloadResponseV1
+	(*v1.WorkerMaterialCommitmentV1)(nil),      // 9: task.v1.WorkerMaterialCommitmentV1
+	(*v1.SignedMaterialReceiptV1)(nil),         // 10: task.v1.SignedMaterialReceiptV1
 }
 var file_nexus_v1_audit_material_proto_depIdxs = []int32{
-	1, // 0: nexus.v1.AuditUploadTicketResponseV1.required_headers:type_name -> nexus.v1.AuditHeaderV1
-	7, // 1: nexus.v1.AuditUploadConfirmResponseV1.receipt:type_name -> task.v1.SignedMaterialReceiptV1
-	0, // 2: nexus.v1.AuditMaterialService.IssueAuditUploadTicket:input_type -> nexus.v1.AuditUploadTicketRequestV1
-	3, // 3: nexus.v1.AuditMaterialService.ConfirmAuditMaterialUpload:input_type -> nexus.v1.AuditUploadConfirmRequestV1
-	5, // 4: nexus.v1.AuditMaterialService.GetAuditDownloadURL:input_type -> nexus.v1.AuditDownloadRequestV1
-	2, // 5: nexus.v1.AuditMaterialService.IssueAuditUploadTicket:output_type -> nexus.v1.AuditUploadTicketResponseV1
-	4, // 6: nexus.v1.AuditMaterialService.ConfirmAuditMaterialUpload:output_type -> nexus.v1.AuditUploadConfirmResponseV1
-	6, // 7: nexus.v1.AuditMaterialService.GetAuditDownloadURL:output_type -> nexus.v1.AuditDownloadResponseV1
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	9,  // 0: nexus.v1.SubmitMaterialCommitmentRequestV1.commitment:type_name -> task.v1.WorkerMaterialCommitmentV1
+	3,  // 1: nexus.v1.AuditUploadTicketResponseV1.required_headers:type_name -> nexus.v1.AuditHeaderV1
+	10, // 2: nexus.v1.AuditUploadConfirmResponseV1.receipt:type_name -> task.v1.SignedMaterialReceiptV1
+	0,  // 3: nexus.v1.AuditMaterialService.SubmitMaterialCommitment:input_type -> nexus.v1.SubmitMaterialCommitmentRequestV1
+	2,  // 4: nexus.v1.AuditMaterialService.IssueAuditUploadTicket:input_type -> nexus.v1.AuditUploadTicketRequestV1
+	5,  // 5: nexus.v1.AuditMaterialService.ConfirmAuditMaterialUpload:input_type -> nexus.v1.AuditUploadConfirmRequestV1
+	7,  // 6: nexus.v1.AuditMaterialService.GetAuditDownloadURL:input_type -> nexus.v1.AuditDownloadRequestV1
+	1,  // 7: nexus.v1.AuditMaterialService.SubmitMaterialCommitment:output_type -> nexus.v1.SubmitMaterialCommitmentResponseV1
+	4,  // 8: nexus.v1.AuditMaterialService.IssueAuditUploadTicket:output_type -> nexus.v1.AuditUploadTicketResponseV1
+	6,  // 9: nexus.v1.AuditMaterialService.ConfirmAuditMaterialUpload:output_type -> nexus.v1.AuditUploadConfirmResponseV1
+	8,  // 10: nexus.v1.AuditMaterialService.GetAuditDownloadURL:output_type -> nexus.v1.AuditDownloadResponseV1
+	7,  // [7:11] is the sub-list for method output_type
+	3,  // [3:7] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_nexus_v1_audit_material_proto_init() }
@@ -775,7 +870,7 @@ func file_nexus_v1_audit_material_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nexus_v1_audit_material_proto_rawDesc), len(file_nexus_v1_audit_material_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -95,6 +95,17 @@ const (
 	// MsgWithdrawModelSupportProcedure is the fully-qualified name of the Msg's WithdrawModelSupport
 	// RPC.
 	MsgWithdrawModelSupportProcedure = "/hub.v1.Msg/WithdrawModelSupport"
+	// MsgRefundModelRegistrationDepositProcedure is the fully-qualified name of the Msg's
+	// RefundModelRegistrationDeposit RPC.
+	MsgRefundModelRegistrationDepositProcedure = "/hub.v1.Msg/RefundModelRegistrationDeposit"
+	// MsgDelistModelProcedure is the fully-qualified name of the Msg's DelistModel RPC.
+	MsgDelistModelProcedure = "/hub.v1.Msg/DelistModel"
+	// MsgTreasurySpendProcedure is the fully-qualified name of the Msg's TreasurySpend RPC.
+	MsgTreasurySpendProcedure = "/hub.v1.Msg/TreasurySpend"
+	// MsgReplaceBuilderSetProcedure is the fully-qualified name of the Msg's ReplaceBuilderSet RPC.
+	MsgReplaceBuilderSetProcedure = "/hub.v1.Msg/ReplaceBuilderSet"
+	// MsgRegisterBondFunderProcedure is the fully-qualified name of the Msg's RegisterBondFunder RPC.
+	MsgRegisterBondFunderProcedure = "/hub.v1.Msg/RegisterBondFunder"
 )
 
 // MsgClient is a client for the hub.v1.Msg service.
@@ -167,6 +178,18 @@ type MsgClient interface {
 	// WithdrawModelSupport ends one model support declaration at once; the
 	// operator or its current Cortex service address signs it (CHAINFIX1).
 	WithdrawModelSupport(context.Context, *connect.Request[v1.MsgWithdrawModelSupport]) (*connect.Response[v1.MsgWithdrawModelSupportResponse], error)
+	// RefundModelRegistrationDeposit pays a registration deposit back.
+	RefundModelRegistrationDeposit(context.Context, *connect.Request[v1.MsgRefundModelRegistrationDeposit]) (*connect.Response[v1.MsgRefundModelRegistrationDepositResponse], error)
+	// DelistModel delists an unused model; signed by its proposer.
+	DelistModel(context.Context, *connect.Request[v1.MsgDelistModel]) (*connect.Response[v1.MsgDelistModelResponse], error)
+	// TreasurySpend pays from the treasury; signed by the governance authority.
+	TreasurySpend(context.Context, *connect.Request[v1.MsgTreasurySpend]) (*connect.Response[v1.MsgTreasurySpendResponse], error)
+	// ReplaceBuilderSet replaces the governed gateway list; signed by the
+	// governance authority.
+	ReplaceBuilderSet(context.Context, *connect.Request[v1.MsgReplaceBuilderSet]) (*connect.Response[v1.MsgReplaceBuilderSetResponse], error)
+	// RegisterBondFunder records an account that funds an operator's bond; signed
+	// by the operator and by the funder.
+	RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error)
 }
 
 // NewMsgClient constructs a client for the hub.v1.Msg service. By default, it uses the Connect
@@ -342,38 +365,73 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("WithdrawModelSupport")),
 			connect.WithClientOptions(opts...),
 		),
+		refundModelRegistrationDeposit: connect.NewClient[v1.MsgRefundModelRegistrationDeposit, v1.MsgRefundModelRegistrationDepositResponse](
+			httpClient,
+			baseURL+MsgRefundModelRegistrationDepositProcedure,
+			connect.WithSchema(msgMethods.ByName("RefundModelRegistrationDeposit")),
+			connect.WithClientOptions(opts...),
+		),
+		delistModel: connect.NewClient[v1.MsgDelistModel, v1.MsgDelistModelResponse](
+			httpClient,
+			baseURL+MsgDelistModelProcedure,
+			connect.WithSchema(msgMethods.ByName("DelistModel")),
+			connect.WithClientOptions(opts...),
+		),
+		treasurySpend: connect.NewClient[v1.MsgTreasurySpend, v1.MsgTreasurySpendResponse](
+			httpClient,
+			baseURL+MsgTreasurySpendProcedure,
+			connect.WithSchema(msgMethods.ByName("TreasurySpend")),
+			connect.WithClientOptions(opts...),
+		),
+		replaceBuilderSet: connect.NewClient[v1.MsgReplaceBuilderSet, v1.MsgReplaceBuilderSetResponse](
+			httpClient,
+			baseURL+MsgReplaceBuilderSetProcedure,
+			connect.WithSchema(msgMethods.ByName("ReplaceBuilderSet")),
+			connect.WithClientOptions(opts...),
+		),
+		registerBondFunder: connect.NewClient[v1.MsgRegisterBondFunder, v1.MsgRegisterBondFunderResponse](
+			httpClient,
+			baseURL+MsgRegisterBondFunderProcedure,
+			connect.WithSchema(msgMethods.ByName("RegisterBondFunder")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // msgClient implements MsgClient.
 type msgClient struct {
-	updateHubParams          *connect.Client[v1.MsgUpdateHubParams, v1.MsgUpdateHubParamsResponse]
-	claimEarnings            *connect.Client[v1.MsgClaimEarnings, v1.MsgClaimEarningsResponse]
-	registerBuilder          *connect.Client[v1.MsgRegisterBuilder, v1.MsgRegisterBuilderResponse]
-	runBuilderTerm           *connect.Client[v1.MsgRunBuilderTerm, v1.MsgRunBuilderTermResponse]
-	registerVrfKey           *connect.Client[v1.MsgRegisterVrfKey, v1.MsgRegisterVrfKeyResponse]
-	rotateServiceKey         *connect.Client[v1.MsgRotateServiceKey, v1.MsgRotateServiceKeyResponse]
-	revokeServiceKey         *connect.Client[v1.MsgRevokeServiceKey, v1.MsgRevokeServiceKeyResponse]
-	updateServiceDescriptor  *connect.Client[v1.MsgUpdateServiceDescriptor, v1.MsgUpdateServiceDescriptorResponse]
-	registerModelProfile     *connect.Client[v1.MsgRegisterModelProfile, v1.MsgRegisterModelProfileResponse]
-	setModelStatus           *connect.Client[v1.MsgSetModelStatus, v1.MsgSetModelStatusResponse]
-	setProfileStatus         *connect.Client[v1.MsgSetProfileStatus, v1.MsgSetProfileStatusResponse]
-	setModelAuditConfig      *connect.Client[v1.MsgSetModelAuditConfig, v1.MsgSetModelAuditConfigResponse]
-	stakeService             *connect.Client[v1.MsgStakeService, v1.MsgStakeServiceResponse]
-	beginServiceUnstake      *connect.Client[v1.MsgBeginServiceUnstake, v1.MsgBeginServiceUnstakeResponse]
-	withdrawServiceUnbonded  *connect.Client[v1.MsgWithdrawServiceUnbonded, v1.MsgWithdrawServiceUnbondedResponse]
-	declareModelSupport      *connect.Client[v1.MsgDeclareModelSupport, v1.MsgDeclareModelSupportResponse]
-	batchConfirmModelSupport *connect.Client[v1.MsgBatchConfirmModelSupport, v1.MsgBatchConfirmModelSupportResponse]
-	submitFreezeSignal       *connect.Client[v1.MsgSubmitFreezeSignal, v1.MsgSubmitFreezeSignalResponse]
-	emergencyFreezeVote      *connect.Client[v1.MsgEmergencyFreezeVote, v1.MsgEmergencyFreezeVoteResponse]
-	updateTimeoutBucket      *connect.Client[v1.MsgUpdateTimeoutBucket, v1.MsgUpdateTimeoutBucketResponse]
-	runRewardEpoch           *connect.Client[v1.MsgRunRewardEpoch, v1.MsgRunRewardEpochResponse]
-	fundBuilderCompensation  *connect.Client[v1.MsgFundBuilderCompensation, v1.MsgFundBuilderCompensationResponse]
-	setVerifierCapacity      *connect.Client[v1.MsgSetVerifierCapacity, v1.MsgSetVerifierCapacityResponse]
-	setVerifierServicePause  *connect.Client[v1.MsgSetVerifierServicePause, v1.MsgSetVerifierServicePauseResponse]
-	reactivateVerifier       *connect.Client[v1.MsgReactivateVerifier, v1.MsgReactivateVerifierResponse]
-	switchServiceRoleLock    *connect.Client[v1.MsgSwitchServiceRoleLock, v1.MsgSwitchServiceRoleLockResponse]
-	withdrawModelSupport     *connect.Client[v1.MsgWithdrawModelSupport, v1.MsgWithdrawModelSupportResponse]
+	updateHubParams                *connect.Client[v1.MsgUpdateHubParams, v1.MsgUpdateHubParamsResponse]
+	claimEarnings                  *connect.Client[v1.MsgClaimEarnings, v1.MsgClaimEarningsResponse]
+	registerBuilder                *connect.Client[v1.MsgRegisterBuilder, v1.MsgRegisterBuilderResponse]
+	runBuilderTerm                 *connect.Client[v1.MsgRunBuilderTerm, v1.MsgRunBuilderTermResponse]
+	registerVrfKey                 *connect.Client[v1.MsgRegisterVrfKey, v1.MsgRegisterVrfKeyResponse]
+	rotateServiceKey               *connect.Client[v1.MsgRotateServiceKey, v1.MsgRotateServiceKeyResponse]
+	revokeServiceKey               *connect.Client[v1.MsgRevokeServiceKey, v1.MsgRevokeServiceKeyResponse]
+	updateServiceDescriptor        *connect.Client[v1.MsgUpdateServiceDescriptor, v1.MsgUpdateServiceDescriptorResponse]
+	registerModelProfile           *connect.Client[v1.MsgRegisterModelProfile, v1.MsgRegisterModelProfileResponse]
+	setModelStatus                 *connect.Client[v1.MsgSetModelStatus, v1.MsgSetModelStatusResponse]
+	setProfileStatus               *connect.Client[v1.MsgSetProfileStatus, v1.MsgSetProfileStatusResponse]
+	setModelAuditConfig            *connect.Client[v1.MsgSetModelAuditConfig, v1.MsgSetModelAuditConfigResponse]
+	stakeService                   *connect.Client[v1.MsgStakeService, v1.MsgStakeServiceResponse]
+	beginServiceUnstake            *connect.Client[v1.MsgBeginServiceUnstake, v1.MsgBeginServiceUnstakeResponse]
+	withdrawServiceUnbonded        *connect.Client[v1.MsgWithdrawServiceUnbonded, v1.MsgWithdrawServiceUnbondedResponse]
+	declareModelSupport            *connect.Client[v1.MsgDeclareModelSupport, v1.MsgDeclareModelSupportResponse]
+	batchConfirmModelSupport       *connect.Client[v1.MsgBatchConfirmModelSupport, v1.MsgBatchConfirmModelSupportResponse]
+	submitFreezeSignal             *connect.Client[v1.MsgSubmitFreezeSignal, v1.MsgSubmitFreezeSignalResponse]
+	emergencyFreezeVote            *connect.Client[v1.MsgEmergencyFreezeVote, v1.MsgEmergencyFreezeVoteResponse]
+	updateTimeoutBucket            *connect.Client[v1.MsgUpdateTimeoutBucket, v1.MsgUpdateTimeoutBucketResponse]
+	runRewardEpoch                 *connect.Client[v1.MsgRunRewardEpoch, v1.MsgRunRewardEpochResponse]
+	fundBuilderCompensation        *connect.Client[v1.MsgFundBuilderCompensation, v1.MsgFundBuilderCompensationResponse]
+	setVerifierCapacity            *connect.Client[v1.MsgSetVerifierCapacity, v1.MsgSetVerifierCapacityResponse]
+	setVerifierServicePause        *connect.Client[v1.MsgSetVerifierServicePause, v1.MsgSetVerifierServicePauseResponse]
+	reactivateVerifier             *connect.Client[v1.MsgReactivateVerifier, v1.MsgReactivateVerifierResponse]
+	switchServiceRoleLock          *connect.Client[v1.MsgSwitchServiceRoleLock, v1.MsgSwitchServiceRoleLockResponse]
+	withdrawModelSupport           *connect.Client[v1.MsgWithdrawModelSupport, v1.MsgWithdrawModelSupportResponse]
+	refundModelRegistrationDeposit *connect.Client[v1.MsgRefundModelRegistrationDeposit, v1.MsgRefundModelRegistrationDepositResponse]
+	delistModel                    *connect.Client[v1.MsgDelistModel, v1.MsgDelistModelResponse]
+	treasurySpend                  *connect.Client[v1.MsgTreasurySpend, v1.MsgTreasurySpendResponse]
+	replaceBuilderSet              *connect.Client[v1.MsgReplaceBuilderSet, v1.MsgReplaceBuilderSetResponse]
+	registerBondFunder             *connect.Client[v1.MsgRegisterBondFunder, v1.MsgRegisterBondFunderResponse]
 }
 
 // UpdateHubParams calls hub.v1.Msg.UpdateHubParams.
@@ -511,6 +569,31 @@ func (c *msgClient) WithdrawModelSupport(ctx context.Context, req *connect.Reque
 	return c.withdrawModelSupport.CallUnary(ctx, req)
 }
 
+// RefundModelRegistrationDeposit calls hub.v1.Msg.RefundModelRegistrationDeposit.
+func (c *msgClient) RefundModelRegistrationDeposit(ctx context.Context, req *connect.Request[v1.MsgRefundModelRegistrationDeposit]) (*connect.Response[v1.MsgRefundModelRegistrationDepositResponse], error) {
+	return c.refundModelRegistrationDeposit.CallUnary(ctx, req)
+}
+
+// DelistModel calls hub.v1.Msg.DelistModel.
+func (c *msgClient) DelistModel(ctx context.Context, req *connect.Request[v1.MsgDelistModel]) (*connect.Response[v1.MsgDelistModelResponse], error) {
+	return c.delistModel.CallUnary(ctx, req)
+}
+
+// TreasurySpend calls hub.v1.Msg.TreasurySpend.
+func (c *msgClient) TreasurySpend(ctx context.Context, req *connect.Request[v1.MsgTreasurySpend]) (*connect.Response[v1.MsgTreasurySpendResponse], error) {
+	return c.treasurySpend.CallUnary(ctx, req)
+}
+
+// ReplaceBuilderSet calls hub.v1.Msg.ReplaceBuilderSet.
+func (c *msgClient) ReplaceBuilderSet(ctx context.Context, req *connect.Request[v1.MsgReplaceBuilderSet]) (*connect.Response[v1.MsgReplaceBuilderSetResponse], error) {
+	return c.replaceBuilderSet.CallUnary(ctx, req)
+}
+
+// RegisterBondFunder calls hub.v1.Msg.RegisterBondFunder.
+func (c *msgClient) RegisterBondFunder(ctx context.Context, req *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error) {
+	return c.registerBondFunder.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the hub.v1.Msg service.
 type MsgHandler interface {
 	// UpdateHubParams applies one governance Hub params version.
@@ -581,6 +664,18 @@ type MsgHandler interface {
 	// WithdrawModelSupport ends one model support declaration at once; the
 	// operator or its current Cortex service address signs it (CHAINFIX1).
 	WithdrawModelSupport(context.Context, *connect.Request[v1.MsgWithdrawModelSupport]) (*connect.Response[v1.MsgWithdrawModelSupportResponse], error)
+	// RefundModelRegistrationDeposit pays a registration deposit back.
+	RefundModelRegistrationDeposit(context.Context, *connect.Request[v1.MsgRefundModelRegistrationDeposit]) (*connect.Response[v1.MsgRefundModelRegistrationDepositResponse], error)
+	// DelistModel delists an unused model; signed by its proposer.
+	DelistModel(context.Context, *connect.Request[v1.MsgDelistModel]) (*connect.Response[v1.MsgDelistModelResponse], error)
+	// TreasurySpend pays from the treasury; signed by the governance authority.
+	TreasurySpend(context.Context, *connect.Request[v1.MsgTreasurySpend]) (*connect.Response[v1.MsgTreasurySpendResponse], error)
+	// ReplaceBuilderSet replaces the governed gateway list; signed by the
+	// governance authority.
+	ReplaceBuilderSet(context.Context, *connect.Request[v1.MsgReplaceBuilderSet]) (*connect.Response[v1.MsgReplaceBuilderSetResponse], error)
+	// RegisterBondFunder records an account that funds an operator's bond; signed
+	// by the operator and by the funder.
+	RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -752,6 +847,36 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("WithdrawModelSupport")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgRefundModelRegistrationDepositHandler := connect.NewUnaryHandler(
+		MsgRefundModelRegistrationDepositProcedure,
+		svc.RefundModelRegistrationDeposit,
+		connect.WithSchema(msgMethods.ByName("RefundModelRegistrationDeposit")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgDelistModelHandler := connect.NewUnaryHandler(
+		MsgDelistModelProcedure,
+		svc.DelistModel,
+		connect.WithSchema(msgMethods.ByName("DelistModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgTreasurySpendHandler := connect.NewUnaryHandler(
+		MsgTreasurySpendProcedure,
+		svc.TreasurySpend,
+		connect.WithSchema(msgMethods.ByName("TreasurySpend")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgReplaceBuilderSetHandler := connect.NewUnaryHandler(
+		MsgReplaceBuilderSetProcedure,
+		svc.ReplaceBuilderSet,
+		connect.WithSchema(msgMethods.ByName("ReplaceBuilderSet")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgRegisterBondFunderHandler := connect.NewUnaryHandler(
+		MsgRegisterBondFunderProcedure,
+		svc.RegisterBondFunder,
+		connect.WithSchema(msgMethods.ByName("RegisterBondFunder")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/hub.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateHubParamsProcedure:
@@ -808,6 +933,16 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgSwitchServiceRoleLockHandler.ServeHTTP(w, r)
 		case MsgWithdrawModelSupportProcedure:
 			msgWithdrawModelSupportHandler.ServeHTTP(w, r)
+		case MsgRefundModelRegistrationDepositProcedure:
+			msgRefundModelRegistrationDepositHandler.ServeHTTP(w, r)
+		case MsgDelistModelProcedure:
+			msgDelistModelHandler.ServeHTTP(w, r)
+		case MsgTreasurySpendProcedure:
+			msgTreasurySpendHandler.ServeHTTP(w, r)
+		case MsgReplaceBuilderSetProcedure:
+			msgReplaceBuilderSetHandler.ServeHTTP(w, r)
+		case MsgRegisterBondFunderProcedure:
+			msgRegisterBondFunderHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -923,4 +1058,24 @@ func (UnimplementedMsgHandler) SwitchServiceRoleLock(context.Context, *connect.R
 
 func (UnimplementedMsgHandler) WithdrawModelSupport(context.Context, *connect.Request[v1.MsgWithdrawModelSupport]) (*connect.Response[v1.MsgWithdrawModelSupportResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.WithdrawModelSupport is not implemented"))
+}
+
+func (UnimplementedMsgHandler) RefundModelRegistrationDeposit(context.Context, *connect.Request[v1.MsgRefundModelRegistrationDeposit]) (*connect.Response[v1.MsgRefundModelRegistrationDepositResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.RefundModelRegistrationDeposit is not implemented"))
+}
+
+func (UnimplementedMsgHandler) DelistModel(context.Context, *connect.Request[v1.MsgDelistModel]) (*connect.Response[v1.MsgDelistModelResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.DelistModel is not implemented"))
+}
+
+func (UnimplementedMsgHandler) TreasurySpend(context.Context, *connect.Request[v1.MsgTreasurySpend]) (*connect.Response[v1.MsgTreasurySpendResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.TreasurySpend is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ReplaceBuilderSet(context.Context, *connect.Request[v1.MsgReplaceBuilderSet]) (*connect.Response[v1.MsgReplaceBuilderSetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.ReplaceBuilderSet is not implemented"))
+}
+
+func (UnimplementedMsgHandler) RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.RegisterBondFunder is not implemented"))
 }
