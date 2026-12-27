@@ -1,10 +1,12 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 
+	"github.com/TrueOpen/wire/dispatch"
 	"google.golang.org/protobuf/proto"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
@@ -23,11 +25,19 @@ import (
 // with it: a record lists every round, and ranks only grow. The order then fails until the next
 // epoch, which draws it afresh.
 //
+// The order sent again may be another one, for another model. Its draw is then over another pool,
+// and the ranks of the earlier rounds mean nothing in it: such an order waits for the next epoch
+// too, in every admission mode and with every switch.
+//
 // It reports wait while an earlier order of the session has no winner yet. An order with one of
-// the experimental preference switches on does not follow the draw alone and is left as it is.
+// the experimental preference switches on does not follow the draw alone; past the pool check it is
+// left as it is.
 // Caller holds o.mu.
 func (d *Dispatcher) recheckSticky(ctx context.Context, o *order, session inflight.Session, draw *dispatchdraw.Draw) (wait bool, reason error) {
 	st := o.st
+	if !samePool(draw.Drawn, st.Members) {
+		return false, d.waitForNextEpoch(ctx, st, "the order sent again draws from another pool than the first round of the sequence")
+	}
 	if d.cfg.Dispatch.EnableNonblockingSticky || d.cfg.Dispatch.EnablePrefixAffinity || d.billingDemotionActive() {
 		return false, nil
 	}
@@ -49,14 +59,26 @@ func (d *Dispatcher) recheckSticky(ctx context.Context, o *order, session inflig
 		return false, err
 	}
 	if !slices.Equal(ord.Members, st.Members) {
-		d.log.Warn("resent order waits for the next epoch: the session's sticky state changed since its first round",
-			"session_id", st.SessionID, "order_sequence", st.Sequence, "epoch", st.Epoch.Number)
-		return false, d.epochExhausted(ctx, st.SessionID, st.Sequence, st.Epoch.Number, "the session's sticky state changed since the first round of the sequence")
+		return false, d.waitForNextEpoch(ctx, st, "the session's sticky state changed since the first round of the sequence")
 	}
 	anchor, run := ord.Sticky(ord.StickyRank)
 	st.StickyApplied, st.StickyRank, st.StickyAnchor, st.StickyRun = ord.StickyApplied, ord.StickyRank, anchor, run
 	o.draw = ord
 	return false, nil
+}
+
+func (d *Dispatcher) waitForNextEpoch(ctx context.Context, st *orderState, why string) error {
+	d.log.Warn("resent order waits for the next epoch", "session_id", st.SessionID, "order_sequence", st.Sequence, "epoch", st.Epoch.Number, "why", why)
+	return d.epochExhausted(ctx, st.SessionID, st.Sequence, st.Epoch.Number, why)
+}
+
+// samePool reports whether two orders are of the same members with the same weights. The draw of
+// one VRF output over the same members is the same.
+func samePool(a, b []dispatch.RosterMember) bool {
+	bySlot := func(ms []dispatch.RosterMember) []dispatch.RosterMember {
+		return slices.SortedFunc(slices.Values(ms), func(x, y dispatch.RosterMember) int { return cmp.Compare(x.Slot, y.Slot) })
+	}
+	return slices.Equal(bySlot(a), bySlot(b))
 }
 
 // firstRoster is the roster the stickiness of st is decided against: that of its first round, or,

@@ -320,6 +320,8 @@ type fakeHandraises struct {
 	root     *handraise.IssuedRoot
 	current  map[string]*taskv1.StandingHandraiseV1
 	outcomes []outcomeCall
+	// also are the profiles the handraises of setRoot list beside testProfile.
+	also []*taskv1.DispatchProfileV1
 	// observers are told of each handraise setRoot issues, as the registry tells of an accepted one.
 	observers []func(string, *taskv1.StandingHandraiseV1)
 }
@@ -378,7 +380,7 @@ func (h *fakeHandraises) setRoot(digest byte, free uint32, operators ...string) 
 		hr := &taskv1.StandingHandraiseV1{
 			SchemaVersion: 1, ChainId: testChainID, BuilderAddress: h.builder,
 			Member:        &taskv1.CandidateMemberRefV1{CandidatePoolSnapshotId: testSnapshot[:], Slot: m.Slot, SlotVersion: m.SlotVersion, OperatorAddress: op},
-			Profiles:      []*taskv1.DispatchProfileV1{{ModelId: testModel[:], ProfileVersion: 1}},
+			Profiles:      append([]*taskv1.DispatchProfileV1{{ModelId: testModel[:], ProfileVersion: 1}}, h.also...),
 			FreeSlotCount: free, IssuedHeight: 95, ExpiryHeight: 1000, HandraiseNonce: uint64(digest),
 		}
 		root.Leaves = append(root.Leaves, &taskv1.HandraiseRootLeafV1{Handraise: hr, Admitted: true,
@@ -410,6 +412,8 @@ type fakeDrawer struct {
 	cached *dispatchdraw.Pool
 	// startErr fails StartHeight.
 	startErr error
+	// others are the members drawn for profiles other than testProfile.
+	others map[dispatchdraw.Profile][]dispatch.RosterMember
 }
 
 func (d *fakeDrawer) StartHeight(_ context.Context, epoch uint64) (uint64, error) {
@@ -450,11 +454,14 @@ func (d *fakeDrawer) Draw(_ context.Context, sessionID [32]byte, sequence, esh u
 	if d.err != nil {
 		return nil, d.err
 	}
+	drawn, pool := d.drawn, d.pool
 	if profile != testProfile {
-		return nil, fmt.Errorf("unexpected profile %v", profile)
+		if drawn = d.others[profile]; drawn == nil {
+			return nil, fmt.Errorf("unexpected profile %v", profile)
+		}
+		pool = dispatchdraw.NewPool(d.epoch, profile, drawn)
 	}
 	output := fill32(byte(sequence))
-	pool := d.pool
 	if pool == nil {
 		pool = dispatchdraw.NewPool(d.epoch, profile, poolMembers)
 	}
@@ -462,7 +469,7 @@ func (d *fakeDrawer) Draw(_ context.Context, sessionID [32]byte, sequence, esh u
 		Epoch: d.epoch,
 		VRF:   dispatchdraw.VRFProof{Epoch: d.epoch.Number, Proof: bytes.Repeat([]byte{0x0f}, 80), Output: output},
 		Pool:  pool,
-		Drawn: append([]dispatch.RosterMember(nil), d.drawn...),
+		Drawn: append([]dispatch.RosterMember(nil), drawn...),
 	}, nil
 }
 

@@ -229,6 +229,10 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	if deps.Attempts == nil {
 		return nil, fmt.Errorf("order dispatch needs the attempt book")
 	}
+	for _, name := range deps.Config.OffDrawSwitches() {
+		deps.Log.Warn("this switch makes the Builder ask Workers in another order than the chain's draw; its records can be challenged and penalized",
+			"alert", "dispatch_off_draw_switch", "switch", name)
+	}
 	od := &orderDispatch{log: deps.Log, Attempts: deps.Attempts, readSession: deps.TaskChain.QuerySession}
 	od.params = func(ctx context.Context) (orderParams, error) {
 		dispatch, err := deps.TaskChain.QueryDispatchParams(ctx)

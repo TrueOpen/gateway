@@ -186,8 +186,9 @@ type DispatchConfig struct {
 	QuotaEstimate QuotaEstimateConfig `yaml:"quota_estimate"`
 	// BillingDemotion configures the V1 C6 binomial anomaly-rate Worker demotion, the model-level
 	// rule breaker and the cross-restart pending-withdrawal snapshot check. The billing check
-	// itself (the D5 service) is Config.BillingCheck. Disabled by default (Enabled=false), so
-	// dispatch is unchanged until V1 protocol activation.
+	// itself (the D5 service) is Config.BillingCheck. Disabled by default (Enabled=false): it moves
+	// demoted Workers behind others, and the chain's draw knows nothing of that, so every record it
+	// reorders is challengeable under current chain rules.
 	BillingDemotion BillingDemotionConfig `yaml:"billing_demotion"`
 	// AnswerGasBase and AnswerGasPerByte give a compensation rebuttal or dispatch challenge
 	// response its gas limit: AnswerGasBase + AnswerGasPerByte for each encoded byte of the Msg
@@ -359,6 +360,25 @@ func defaultDispatch() DispatchConfig {
 		AnswerGasPerByte:                     30,
 		FailedOrderRetention:                 DefaultFailedOrderRetention,
 	}
+}
+
+// OffDrawSwitches names the switches that are on and make this Builder ask Workers in another order
+// than the chain's draw. Its records can then be challenged with MsgChallengeDispatchDraw.
+func (c DispatchConfig) OffDrawSwitches() []string {
+	var on []string
+	for _, s := range []struct {
+		name string
+		on   bool
+	}{
+		{"dispatch.enable_nonblocking_sticky", c.EnableNonblockingSticky},
+		{"dispatch.enable_prefix_affinity", c.EnablePrefixAffinity},
+		{"dispatch.billing_demotion.enabled", c.BillingDemotion.Enabled},
+	} {
+		if s.on {
+			on = append(on, s.name)
+		}
+	}
+	return on
 }
 
 // DefaultFailedOrderRetention is the default dispatch.failed_order_retention.

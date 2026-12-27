@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/TrueOpen/wire/dispatch"
+
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
@@ -177,6 +179,45 @@ func TestResendCheckSurvivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantNextEpoch(s, 1, sent)
+}
+
+// A failed sequence may be sent again as an order for another model. Its pool is another one, so the
+// ranks already asked mean nothing in its draw, and it waits for the next epoch in every mode.
+func TestResendForAnotherModelWaitsForTheNextEpoch(t *testing.T) {
+	other := dispatchdraw.Profile{ModelID: fill32(0x78), Version: 1}
+	for name, setup := range map[string]func(*env){
+		"bonded":           func(*env) {},
+		"stakeless":        func(e *env) { e.drawer.epoch.StakelessAdmission = true },
+		"with a switch on": func(e *env) { e.d.cfg.Dispatch.EnablePrefixAffinity = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			setup(e)
+			// op3 has the same weight in both pools; op7 does not serve the other model.
+			e.drawer.others = map[dispatchdraw.Profile][]dispatch.RosterMember{other: {member(op1), member(op3)}}
+			e.handraises.also = []*taskv1.DispatchProfileV1{{ModelId: other.ModelID[:], ProfileVersion: 1}}
+			e.handraises.setRoot(0xd2, 2, op1, op3, op7)
+			s := e.session(0xaa, 0)
+			e.dispatch(e.order(s, 0, 1))
+			if op, _, _ := e.lastOffer(); op != op7 {
+				t.Fatalf("offered to %s", op)
+			}
+			e.accept()
+			e.refuse(s, 0)
+			sent := len(e.streams.offers())
+			e.orderTerms = func(o *taskv1.TaskOrderV3) { o.ModelId = other.ModelID[:] }
+			e.dispatch(e.order(s, 0, 2))
+			e.wantNextEpoch(s, 0, sent)
+
+			e.drawer.mu.Lock()
+			e.drawer.epoch.Number, e.drawer.epoch.ReferenceHeight = 2, 2*testEpochLength
+			e.drawer.mu.Unlock()
+			e.dispatch(e.order(s, 0, 2))
+			if op, ticket, _ := e.lastOffer(); op != op1 || ticket.GetRank() != 0 || ticket.GetDispatchRound() != 0 {
+				t.Fatalf("in the next epoch offered to %s: %v", op, ticket)
+			}
+		})
+	}
 }
 
 // Under stakeless admission a round's roster holds only its pass, so the chain checks a claimed
