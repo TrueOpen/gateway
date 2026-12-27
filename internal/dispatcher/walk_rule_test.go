@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
+	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
 	"github.com/TrueOpen/nexus/internal/wirefixture"
 )
@@ -245,6 +246,20 @@ func TestRetryBelowTheWalkHeightAfterALaterRound(t *testing.T) {
 		e.drawer.epoch = nextEpoch
 		e.drawer.mu.Unlock()
 		e.dispatch(e.orderAt(s, 0, 3, testESH-1))
+		e.accept()
+		if record := e.onlyBundle().Entry.GetRecord(); record.GetWalkRule() == walkRuleFromStart || len(record.GetRounds()) != 1 {
+			t.Fatalf("record = %v", record)
+		}
+	})
+	t.Run("another binding generation", func(t *testing.T) {
+		e, s := setup(t)
+		e.chain.update(s, func(st *chaincli.SessionState) { st.BoundChangeHeight = testBound + 1 })
+		e.d.HandleChainEvent(chaincli.ChainEvent{Typed: chaincli.SessionBuilderBound{SessionID: s, NewBuilder: e.builder, BoundChangeHeight: testBound + 1}})
+		below := e.orderAt(s, 0, 3, testESH-1)
+		if err := e.d.Probe(context.Background(), below); err != nil {
+			t.Fatal(err)
+		}
+		e.dispatch(below)
 		e.accept()
 		if record := e.onlyBundle().Entry.GetRecord(); record.GetWalkRule() == walkRuleFromStart || len(record.GetRounds()) != 1 {
 			t.Fatalf("record = %v", record)
