@@ -231,7 +231,7 @@ func (s *Service) countFields(f Fields) {
 }
 
 // resolveFields is the billing check of one receipt: the fixed work units of an image or video
-// order, the D5 outcome, or the fallback once the outcome wait is over. decided false: wait.
+// order whose output file is stored here, the D5 outcome, or the fallback once the outcome wait is over. decided false: wait.
 func (s *Service) resolveFields(ctx context.Context, sessionID, taskID string, receipt *taskv1.InferReceiptV3, taskType *sharedv1.TaskType, units uint64, since, now time.Time) (Fields, bool) {
 	if IsDiffusionReceipt(receipt) {
 		if *taskType == sharedv1.TaskType_TASK_TYPE_UNSPECIFIED {
@@ -244,7 +244,20 @@ func (s *Service) resolveFields(ctx context.Context, sessionID, taskID string, r
 			*taskType = facts.TaskType
 		}
 		if !IsSpeech(*taskType) {
-			return FixedUnits(units), true
+			held, err := s.holdsOutput(ctx, sessionID, taskID, receipt.GetOutputHash())
+			if held {
+				return FixedUnits(units), true
+			}
+			if now.Sub(since) < s.cfg.OutcomeWait {
+				return Fields{}, false
+			}
+			reason := "output_not_checked_locally"
+			if err != nil {
+				reason = "output_store_unreadable"
+			}
+			s.log.Warn("image or video receipt attested without the local output check", "alert", "output_not_checked_locally",
+				"task_id", taskID, "reason", reason, "err", err)
+			return Uncovered(units, reason), true
 		}
 	}
 	if s.d.Outcomes == nil || !s.d.Outcomes.Enabled() {
@@ -258,6 +271,14 @@ func (s *Service) resolveFields(ctx context.Context, sessionID, taskID string, r
 		return Fields{}, false
 	}
 	return FieldsAtTimeout(o, found, units), true
+}
+
+// holdsOutput is the local output check behind FixedUnits.
+func (s *Service) holdsOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error) {
+	if s.d.Outputs == nil {
+		return false, nil
+	}
+	return s.d.Outputs.HoldsDiffusionOutput(ctx, sessionID, taskID, outputHash)
 }
 
 func (s *Service) entryOf(r *receiptRecord) (*taskv1.BatchReceiptEntryV1, error) {

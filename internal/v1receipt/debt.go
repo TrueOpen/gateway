@@ -320,7 +320,7 @@ func (s *Service) examineDebt(ctx context.Context, d *debtRecord, h uint64, now 
 		}
 		d.Units = rc.GetGeneratedTokenCount()
 		if d.Fields == nil {
-			receipt := &taskv1.InferReceiptV3{RequiredEvidenceCommitments: rc.GetRequiredEvidenceCommitments()}
+			receipt := &taskv1.InferReceiptV3{OutputHash: rc.GetOutputHash(), RequiredEvidenceCommitments: rc.GetRequiredEvidenceCommitments()}
 			f, decided := Uncovered(d.Units, "chain_rejected_fields"), true
 			if !d.FallbackOnly {
 				f, decided = s.resolveFields(ctx, d.SessionID, d.TaskID, receipt, &d.TaskType, d.Units, time.UnixMilli(d.FirstSeenMS), now)
