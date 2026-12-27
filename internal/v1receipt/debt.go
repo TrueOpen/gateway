@@ -41,6 +41,8 @@ const (
 	// debtMissLimit: a debt whose task shows no audit record and no receipt this many reads in a
 	// row is closed (the receipt never landed); reads back off up to maxBackoffBlocks apart.
 	debtMissLimit = 60
+	// waitRecheckBlocks: how often a receipt that waits is looked at while its output is not here.
+	waitRecheckBlocks = 10
 	// maxDebtRejections: after this many refusals in a row (the chain's own receipt quantity is
 	// re-read each time, audit round 1 #11) an attestation is retried every longDebtBackoff blocks,
 	// with an alert at every maxDebtRejections-th refusal.
@@ -292,6 +294,17 @@ func (s *Service) examineDebt(ctx context.Context, d *debtRecord, h uint64, now 
 		s.closeDebt(d, h, "attested", true)
 		return false
 	}
+	switch att.GetReceiptConfirmation() {
+	case taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_NOT_RECEIVED, taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_LAPSED:
+		s.closeDebt(d, h, "refunded_without_a_check", true)
+		return false
+	case taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_PENDING:
+		if !s.examineWait(ctx, d, att.GetCheckDueHeight(), h) {
+			return false
+		}
+	default:
+		d.Waiting = false
+	}
 	d.Status = int32(att.GetBillingCheckStatus())
 	switch att.GetBillingCheckStatus() {
 	case taskv1.BillingCheckStatusV1_BILLING_CHECK_STATUS_V1_UNCHECKED_SLOW:
@@ -358,10 +371,68 @@ func (s *Service) examineDebt(ctx context.Context, d *debtRecord, h uint64, now 
 	return true
 }
 
+// examineWait prepares the check of a receipt that waits for the Builder that recorded the order and
+// reports whether it may be checked now: only while the complete output is on disk here. It is asked
+// again before every send. Nothing is sent otherwise; the user is refunded when the wait ends.
+func (s *Service) examineWait(ctx context.Context, d *debtRecord, dueHeight, h uint64) bool {
+	if !d.Waiting {
+		// What was decided before the wait was known says nothing about the output.
+		d.Waiting, d.Fields, d.FallbackOnly, d.Units = true, nil, false, 0
+		s.persistDebt(d)
+	}
+	d.DueHeight = dueHeight
+	held, err := s.holdsWaitingOutput(ctx, d)
+	if held {
+		return true
+	}
+	d.NotBefore = h + waitRecheckBlocks
+	if !d.AlertedOutput && !d.foreign() {
+		d.AlertedOutput = true
+		s.bump(func(st *Stats) { st.WaitsWithoutOutput++ })
+		s.inc("wait_without_output")
+		s.log.Error("a receipt waits for this Builder's check and its output is not here: the order is refunded when the wait ends",
+			"alert", "v1_wait_without_output", "task_id", d.TaskID, "due_height", dueHeight, "err", err)
+		s.persistDebt(d)
+	}
+	return false
+}
+
+func (s *Service) holdsWaitingOutput(ctx context.Context, d *debtRecord) (bool, error) {
+	if s.d.Outputs == nil {
+		return false, nil
+	}
+	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	session := d.SessionID
+	if session == "" {
+		// A debt opened from the chain's event names no session.
+		var err error
+		if session, err = s.d.Coord.SessionForTask(qctx, d.TaskID); err != nil || session == "" {
+			facts, err := s.d.Chain.Task(qctx, d.TaskID)
+			if err != nil {
+				return false, err
+			}
+			session = facts.SessionID
+		}
+	}
+	receipt, err := s.d.Chain.InferReceipt(qctx, d.TaskID)
+	if err != nil {
+		return false, err
+	}
+	held, err := s.d.Outputs.HoldsWholeOutput(qctx, session, d.TaskID, receipt.GetOutputHash())
+	if held && d.SessionID == "" {
+		d.SessionID = session // the billing check is looked up by it
+	}
+	return held, err
+}
+
 // debtAlerts raises the overdue alerts once each: past the slow-receipt window (the task is now
 // always audited), and past the configured share of billing_attest_max_hold_blocks (plan section 3,
 // defence 3: alert at 10%).
 func (s *Service) debtAlerts(d *debtRecord, h uint64) {
+	if d.Waiting {
+		return // it is not audited after the window; examineWait alerts
+	}
 	v := s.params.Load().GetVerification()
 	age := uint64(0)
 	if h > d.FirstSeen {
@@ -392,7 +463,7 @@ func (s *Service) attestMsg(debts []*debtRecord) (*taskv1.MsgAttestSlowReceipts,
 		if err != nil {
 			return nil, err
 		}
-		msg.Items = append(msg.Items, attestation(id, *d.Fields, d.OpsForce))
+		msg.Items = append(msg.Items, attestation(id, *d.Fields, d.OpsForce, d.Waiting))
 	}
 	return msg, nil
 }

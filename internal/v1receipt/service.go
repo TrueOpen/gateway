@@ -102,6 +102,9 @@ type Outcomes interface {
 type Outputs interface {
 	// HoldsDiffusionOutput reports whether the complete output file with this hash is stored here.
 	HoldsDiffusionOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error)
+	// HoldsWholeOutput reports whether the complete output with this hash, of any task type, is on
+	// disk here.
+	HoldsWholeOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error)
 }
 
 // Coord is what the outbox asks of the coordinator.
@@ -127,7 +130,8 @@ type Deps struct {
 	Submit coordinator.V1ReceiptSubmitter
 	// Outcomes may be nil (billing check off): every text receipt then takes the fallback.
 	Outcomes Outcomes
-	// Outputs may be nil (no task data store): image and video receipts then take the fallback.
+	// Outputs may be nil (no task data store): image and video receipts then take the fallback, and
+	// a receipt that waits for this Builder is not checked.
 	Outputs Outputs
 	// Force is the coordinator's forced-audit source (probe orders); nil forces nothing.
 	Force func(taskID string) bool
@@ -203,11 +207,14 @@ type Stats struct {
 	AttestDebtsOpened, AttestApplied, AttestNoop       uint64
 	AttestRejected, AttestBatches, DebtsSettled        uint64
 	DebtsOverdueWindow, DebtsOverdueHold, HoldsExpired uint64
-	Retractions, Pauses, Resumes                       uint64
-	Fallbacks, D5Fields, FixedUnitFields               uint64
-	OpsForced                                          uint64
-	ResultMisses, ModeEscalations, EventLagAlerts      uint64
-	JobsDropped, TxFailAlerts                          uint64
+	// WaitsWithoutOutput: receipts that wait for this Builder's check while it does not hold the
+	// output.
+	WaitsWithoutOutput                            uint64
+	Retractions, Pauses, Resumes                  uint64
+	Fallbacks, D5Fields, FixedUnitFields          uint64
+	OpsForced                                     uint64
+	ResultMisses, ModeEscalations, EventLagAlerts uint64
+	JobsDropped, TxFailAlerts                     uint64
 	// ForeignDebtsDropped: receipts of other Builders' orders not followed, the backup backlog
 	// being full; AttestRefusalAlerts: alerts for attestations refused maxDebtRejections times.
 	ForeignDebtsDropped, AttestRefusalAlerts uint64
@@ -589,7 +596,7 @@ func (s *Service) logStats() {
 		"noop", st.Noop, "rejected", st.Rejected, "dropped", st.Dropped, "batches", st.Batches, "max_batch", st.MaxBatch,
 		"tx_failed", st.TxFailed, "splits", st.Splits, "result_misses", st.ResultMisses, "attest_debts_opened", st.AttestDebtsOpened,
 		"attest_applied", st.AttestApplied, "attest_noop", st.AttestNoop, "debts_settled", st.DebtsSettled,
-		"holds_expired", st.HoldsExpired, "fallbacks", st.Fallbacks, "d5_fields", st.D5Fields,
+		"holds_expired", st.HoldsExpired, "waits_without_output", st.WaitsWithoutOutput, "fallbacks", st.Fallbacks, "d5_fields", st.D5Fields,
 		"fixed_unit_fields", st.FixedUnitFields, "ops_forced", st.OpsForced, "retractions", st.Retractions,
 		"pauses", st.Pauses, "resumes", st.Resumes, "mode_escalations", st.ModeEscalations,
 		"event_lag_alerts", st.EventLagAlerts, "jobs_dropped", st.JobsDropped,

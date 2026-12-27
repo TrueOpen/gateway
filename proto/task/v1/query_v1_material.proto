@@ -228,3 +228,23 @@ message QueryV1OutageClockResponse {
   // checks its own row to see whether its declaration is still in force.
   repeated V1ManualOutageDeclarationState declarations = 5;
 }
+
+// QueryGatewayStandingRequest selects one gateway.
+message QueryGatewayStandingRequest {
+  string builder_address = 1;
+}
+
+// QueryGatewayStandingResponse returns its row.
+message QueryGatewayStandingResponse {
+  GatewayStandingState standing = 1;
+}
+
+// QueryGatewayReceiptCountsRequest selects one gateway.
+message QueryGatewayReceiptCountsRequest {
+  string builder_address = 1;
+}
+
+// QueryGatewayReceiptCountsResponse returns the periods the chain still keeps.
+message QueryGatewayReceiptCountsResponse {
+  repeated GatewayReceiptCountState counts = 1;
+}

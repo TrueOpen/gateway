@@ -68,6 +68,12 @@ type chainTask struct {
 	evidence    []*taskv1.EvidenceCommitmentV1
 	outputHash  []byte
 	attestCount int
+	// waiting: the receipt waits until height due for a check that states the output is held.
+	waiting bool
+	due     uint64
+	lapsed  bool
+	// delivery is the statement of the last attestation the chain saw.
+	delivery taskv1.ReceiptDeliveryCheckV1
 }
 
 type pendingTx struct {
@@ -109,8 +115,15 @@ func (c *fakeChain) BillingAttestation(_ context.Context, taskID string) (*taskv
 	if !ok {
 		return nil, fmt.Errorf("x: %w", chaincli.ErrNotFound)
 	}
-	return &taskv1.QueryTaskBillingAttestationResponse{BillingCheckStatus: t.status, HasBuilderBillingAttestation: t.attested,
-		BuilderAttestedBillingUnits: t.fields.Units, BillingAnomalyClass: t.fields.Class}, nil
+	resp := &taskv1.QueryTaskBillingAttestationResponse{BillingCheckStatus: t.status, HasBuilderBillingAttestation: t.attested,
+		BuilderAttestedBillingUnits: t.fields.Units, BillingAnomalyClass: t.fields.Class}
+	if t.waiting {
+		resp.CheckDueHeight, resp.ReceiptConfirmation = t.due, taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_PENDING
+	}
+	if t.lapsed {
+		resp.ReceiptConfirmation = taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_LAPSED
+	}
+	return resp, nil
 }
 
 func (c *fakeChain) InferReceipt(_ context.Context, taskID string) (*taskv1.InferReceiptState, error) {
@@ -211,6 +224,9 @@ func (c *fakeChain) applyEntry(e *taskv1.BatchReceiptEntryV1) sharedv1.MutationS
 		if t.attested {
 			return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_NOOP
 		}
+		if t.waiting {
+			return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
+		}
 		t.attested, t.fields, t.opsForce = true, f, e.GetOpsForceAudit()
 		t.attestCount++
 		if t.status == taskv1.BillingCheckStatusV1_BILLING_CHECK_STATUS_V1_UNCHECKED_SLOW {
@@ -235,7 +251,11 @@ func (c *fakeChain) applyAttest(it *taskv1.SlowReceiptAttestationV1) sharedv1.Mu
 	if c.rejectAttest[id] || (c.rejectChecked[id] && !isFallback(fieldsOfEntry(it.GetBillingStatus(), it.GetAttestedBillingUnits(), it.GetBillingAnomalyClass(), it.GetAttestedBillingDigest()))) {
 		return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
 	}
-	t.attested = true
+	t.delivery = it.GetDeliveryCheck()
+	if t.waiting && t.delivery != taskv1.ReceiptDeliveryCheckV1_RECEIPT_DELIVERY_CHECK_V1_OUTPUT_HELD {
+		return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
+	}
+	t.attested, t.waiting = true, false
 	t.attestCount++
 	t.fields = fieldsOfEntry(it.GetBillingStatus(), it.GetAttestedBillingUnits(), it.GetBillingAnomalyClass(), it.GetAttestedBillingDigest())
 	t.opsForce = it.GetOpsForceAudit()
@@ -457,6 +477,13 @@ func (o *fakeOutputs) HoldsDiffusionOutput(_ context.Context, _, taskID string, 
 	}
 	h, ok := o.held[taskID]
 	return ok && bytes.Equal(h, outputHash), nil
+}
+
+func (o *fakeOutputs) HoldsWholeOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error) {
+	if sessionID == "" {
+		return false, nil
+	}
+	return o.HoldsDiffusionOutput(ctx, sessionID, taskID, outputHash)
 }
 
 type harness struct {

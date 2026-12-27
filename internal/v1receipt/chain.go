@@ -32,7 +32,9 @@ type Chain interface {
 type TaskFacts struct {
 	TaskType sharedv1.TaskType
 	ModelID  string
-	Terminal bool
+	// SessionID is empty for a terminal task.
+	SessionID string
+	Terminal  bool
 }
 
 // heightReader is the shared chain client's height read.
@@ -121,7 +123,8 @@ func (r *chainReader) Task(ctx context.Context, taskID string) (TaskFacts, error
 	}
 	view := resp.Msg.GetTask()
 	if a := view.GetActive(); a != nil && a.GetCore() != nil {
-		return TaskFacts{TaskType: a.GetCore().GetTaskType(), ModelID: hex.EncodeToString(a.GetCore().GetModelId())}, nil
+		return TaskFacts{TaskType: a.GetCore().GetTaskType(), ModelID: hex.EncodeToString(a.GetCore().GetModelId()),
+			SessionID: hex.EncodeToString(a.GetCore().GetSessionId())}, nil
 	}
 	if t := view.GetTerminal(); t != nil {
 		return TaskFacts{TaskType: t.GetTaskType(), ModelID: hex.EncodeToString(t.GetModelId()), Terminal: true}, nil
