@@ -200,6 +200,9 @@ type BillingDemoter interface {
 // Handraises is the standing handraise registry.
 type Handraises interface {
 	LatestRoot() (*handraise.IssuedRoot, bool)
+	// LatestRootForOrder is LatestRoot for a round of an order; a root issued later is not older
+	// than the order.
+	LatestRootForOrder(earliestSubmitHeight uint64) (*handraise.IssuedRoot, bool)
 	// RootByDigest returns an issued root by its handraise_root_digest: the root a stored round
 	// bound, to send with that round's tickets after a restart.
 	RootByDigest(digest [32]byte) (*handraise.IssuedRoot, bool, error)
