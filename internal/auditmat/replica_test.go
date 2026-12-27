@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,6 +124,9 @@ type node struct {
 	log    *bytes.Buffer
 	att    *fakeAttester
 	down   bool
+	asked  atomic.Int64
+	// slow: answers nothing before the caller gives up.
+	slow atomic.Bool
 	// tamper changes this node's answers to other Task Builders.
 	tamper func(*nexusv1.AuditReplicaResponseV1)
 }
@@ -138,6 +142,13 @@ type mesh struct {
 
 func (n *mesh) FetchAuditReplica(ctx context.Context, source string, req *nexusv1.AuditReplicaRequestV1) (*nexusv1.AuditReplicaResponseV1, error) {
 	for _, d := range n.nodes {
+		if d.op == source {
+			d.asked.Add(1)
+			if d.slow.Load() {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+		}
 		if d.op == source && !d.down {
 			resp, err := d.svc.FetchAuditReplica(ctx, connect.NewRequest(req))
 			if err != nil {
@@ -245,7 +256,7 @@ func (n *mesh) copyTo(d *node) error {
 		n.t.Fatal(err)
 	}
 	t := d.svc.replicas.Load().pending[hex.EncodeToString(n.rig.task)].task
-	_, err := d.svc.replicaStep(context.Background(), d.svc.replicas.Load(), &t, 0)
+	_, err := d.svc.replicaStep(context.Background(), d.svc.replicas.Load(), &t, 0, 0)
 	return err
 }
 
@@ -540,7 +551,7 @@ func TestReplicaIsRemovedWithTheAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	orphan := replicaTask{TaskID: rec.TaskID, BundleHash: rec.BundleHash}
-	if done, err := second.svc.replicaStep(ctx, second.svc.replicas.Load(), &orphan, 0); err != nil || !done {
+	if done, err := second.svc.replicaStep(ctx, second.svc.replicas.Load(), &orphan, 0, 0); err != nil || !done {
 		t.Fatalf("step on a concluded audit: %v %v", done, err)
 	}
 	if len(second.s3.keys("locked/")) != 0 {
@@ -588,6 +599,128 @@ func TestReplicaLoopRetriesAndResumes(t *testing.T) {
 	}
 	if left, _ := second.store.ReplicaTasks(); len(left) != 0 {
 		t.Fatalf("queue not emptied: %v", left)
+	}
+}
+
+// run drives the copies of the nodes until the test ends.
+func (n *mesh) run(cfg ReplicaConfig, nodes ...*node) {
+	n.t.Helper()
+	cfg.Peers, cfg.Authorizer = n, n
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	n.t.Cleanup(func() { cancel(); wg.Wait() })
+	for _, d := range nodes {
+		if err := d.svc.EnableReplicas(cfg); err != nil {
+			n.t.Fatal(err)
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d.svc.RunReplicas(ctx, func(context.Context) uint64 { return 0 })
+		}()
+	}
+}
+
+// Two Task Builders without a copy ask each other while the holder is gone:
+// neither request cancels the other's wait, a new lock does.
+func TestRequestsDoNotCancelTheRetryWait(t *testing.T) {
+	n := newNet(t, 3)
+	n.lock()
+	holder, second, third := n.nodes[0], n.nodes[1], n.nodes[2]
+	holder.s3.setDown(true)
+	n.run(ReplicaConfig{RetryMin: time.Minute, RetryMax: time.Minute}, second, third)
+	for _, d := range []*node{second, third} {
+		if err := d.svc.WantReplica(n.rig.task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(1500 * time.Millisecond)
+	// One attempt each, and at most one more for the entry the peer's request
+	// created before the lock event was handled.
+	if asked := holder.asked.Load(); asked < 2 || asked > 4 {
+		t.Fatalf("the holder was asked %d times within one retry wait", asked)
+	}
+	before := holder.asked.Load()
+	if err := second.svc.WantReplica(n.rig.task); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for holder.asked.Load() == before && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if holder.asked.Load() == before {
+		t.Fatal("a new lock on chain did not start an attempt")
+	}
+}
+
+// A holder that never answers uses up its own time only: the copy comes from
+// the next Task Builder in the same attempt.
+func TestASlowSourceLeavesTimeForTheOthers(t *testing.T) {
+	n := newNet(t, 3)
+	n.lock()
+	holder, second, third := n.nodes[0], n.nodes[1], n.nodes[2]
+	if err := n.copyTo(second); err != nil {
+		t.Fatal(err)
+	}
+	holder.slow.Store(true)
+	n.run(ReplicaConfig{SourceTime: 100 * time.Millisecond, RetryMin: time.Minute, RetryMax: time.Minute}, third)
+	if err := third.svc.WantReplica(n.rig.task); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := n.record(third); ok {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, ok := n.record(third); !ok {
+		t.Fatal("a slow holder kept the copy from the next source")
+	}
+	if got := holder.asked.Load(); got != 1 {
+		t.Fatalf("the holder was asked %d times", got)
+	}
+}
+
+// Later attempts start at the next source, and a source is asked for no more
+// than PerSource copies at a time.
+func TestSourcesTakeTurnsAndHaveBoundedPlaces(t *testing.T) {
+	n := newNet(t, 3)
+	n.lock()
+	holder, second, third := n.nodes[0], n.nodes[1], n.nodes[2]
+	if err := n.copyTo(second); err != nil {
+		t.Fatal(err)
+	}
+	p := third.svc.replicas.Load()
+	if p.cfg.PerSource != 2 {
+		t.Fatalf("PerSource %d of %d", p.cfg.PerSource, p.cfg.Parallel)
+	}
+	view := n.rig.chain.view(n.rig.task)
+	builders := []string{holder.op, second.op, third.op}
+	for range p.cfg.PerSource {
+		if !p.takeSource(second.op) {
+			t.Fatal("no place at a free source")
+		}
+	}
+	holder.s3.setDown(true)
+	if err := third.svc.copyReplica(context.Background(), p, n.rig.task, view, builders, 0); !errors.Is(err, errSourceBusy) {
+		t.Fatalf("a source with every place taken: %v", err)
+	}
+	if got := second.asked.Load(); got != 0 {
+		t.Fatalf("a busy source was asked %d times", got)
+	}
+	for range p.cfg.PerSource {
+		p.releaseSource(second.op)
+	}
+	asked := holder.asked.Load()
+	if err := third.svc.copyReplica(context.Background(), p, n.rig.task, view, builders, 1); err != nil {
+		t.Fatal(err)
+	}
+	if holder.asked.Load() != asked || second.asked.Load() != 1 {
+		t.Fatal("the second attempt did not start at the next source")
+	}
+	if len(p.busy) != 0 {
+		t.Fatalf("places left taken: %v", p.busy)
 	}
 }
 
