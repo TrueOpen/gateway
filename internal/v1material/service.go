@@ -866,7 +866,7 @@ func staleReason(view *taskv1.V1AuditMaterialViewV1, rec disputeRecord, self str
 		return "the material is no longer locked (re-upload requested, expired or closed): the report is void"
 	case lock.GetLockedHeight() != rec.LockedHeight:
 		return "another material was locked since the report: the report is void"
-	case lock.GetHolderBuilder() != self:
+	case !auditmat.HoldsLock(lock, self):
 		return "another Task Builder holds the locked material"
 	}
 	return ""
@@ -961,6 +961,10 @@ func (s *Service) process(ctx context.Context, head uint64, key string, rec disp
 	}
 	s.countNoDownload(&st, rec, view.GetMaterial().GetBundleHash())
 	ruling, err := s.cachedRecheck(ctx, head, taskID, rec)
+	if errors.Is(err, auditmat.ErrNoRuling) {
+		s.drop(key, rec, st, err.Error())
+		return
+	}
 	if err != nil {
 		st.Failures++
 		s.retry(key, rec, st, head, backoff(st.Failures), "recheck: "+err.Error())
