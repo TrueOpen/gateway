@@ -28,12 +28,17 @@ func TestC6BillingDemotionWiredOnOrderPath(t *testing.T) {
 			t.Fatal("billing_demotion must default to off")
 		}
 		cfg.BillingDemotion.Enabled = enabled
-		od, err := newOrderDispatch(context.Background(), orderDispatchDeps{
+		deps := orderDispatchDeps{
 			ChainID: wiringChainID, BuilderAddress: f.builder.Address(), Config: cfg, InputChunkBytes: 1024,
 			Signer: f.ring, Store: f.store, TaskChain: chain, HubChain: chain, Direct: f.d,
 			Records: coordinator.NewRecordSubmitter(log, chain, f.builder, config.ChainConfig{ChainID: wiringChainID}, nil),
 			Keys:    handraise.ChainServiceKeys{Resolver: chain, AddressPrefix: wiringPrefix, Ring: f.ring}, Observer: nopOrderObserver{}, Tasks: nopOrderObserver{}, Held: nopHeld{}, Attempts: attempts, Log: log,
-		})
+		}
+		if _, err := newOrderDispatch(context.Background(), deps); (err != nil) != enabled {
+			t.Fatalf("enabled=%v without allow_off_draw_order: %v", enabled, err)
+		}
+		deps.Config.AllowOffDrawOrder = true
+		od, err := newOrderDispatch(context.Background(), deps)
 		if err != nil {
 			t.Fatal(err)
 		}

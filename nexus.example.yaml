@@ -275,6 +275,10 @@ dispatch:
   # MsgChallengeDispatchDraw, validateDispatchSticky, session MaxFee escrow, and Worker quota rules.
   enable_nonblocking_sticky: false
   enable_prefix_affinity: false
+  # The Builder refuses to start with one of the two above or billing_demotion.enabled on: they
+  # change the order Workers are asked in, and the chain can penalize such records. true lets it
+  # start all the same; for test networks only.
+  allow_off_draw_order: false
   quota_estimate:
     enabled: false
     default_output_tokens: 512

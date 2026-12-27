@@ -190,6 +190,10 @@ type DispatchConfig struct {
 	// demoted Workers behind others, and the chain's draw knows nothing of that, so every record it
 	// reorders is challengeable under current chain rules.
 	BillingDemotion BillingDemotionConfig `yaml:"billing_demotion"`
+	// AllowOffDrawOrder lets the Builder start with one of the switches OffDrawSwitches names. The
+	// records such a switch reorders can be challenged and penalized, so it is for test networks
+	// only. Default false: the Builder refuses to start with such a switch on.
+	AllowOffDrawOrder bool `yaml:"allow_off_draw_order"`
 	// AnswerGasBase and AnswerGasPerByte give a compensation rebuttal or dispatch challenge
 	// response its gas limit: AnswerGasBase + AnswerGasPerByte for each encoded byte of the Msg
 	// (it carries a whole record or roster). An answer that runs out of gas goes again with more.
@@ -710,6 +714,7 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.QuotaEstimate.MinOutputTokens = envUint64("NEXUS_DISPATCH_QUOTA_ESTIMATE_MIN_TOKENS", c.QuotaEstimate.MinOutputTokens)
 	c.QuotaEstimate.SafetyFactorBps = envUint32Clamped("NEXUS_DISPATCH_QUOTA_ESTIMATE_SAFETY_FACTOR_BPS", c.QuotaEstimate.SafetyFactorBps)
 	c.QuotaEstimate.WindowSamples = envUint32Clamped("NEXUS_DISPATCH_QUOTA_ESTIMATE_WINDOW_SAMPLES", c.QuotaEstimate.WindowSamples)
+	c.AllowOffDrawOrder = envBool("NEXUS_DISPATCH_ALLOW_OFF_DRAW_ORDER", c.AllowOffDrawOrder)
 	c.BillingDemotion.Enabled = envBool("NEXUS_DISPATCH_BILLING_DEMOTION_ENABLED", c.BillingDemotion.Enabled)
 	c.BillingDemotion.AnomalyMinSamples = envUint32Clamped("NEXUS_DISPATCH_BILLING_ANOMALY_MIN_SAMPLES", c.BillingDemotion.AnomalyMinSamples)
 	c.BillingDemotion.WindowOrders = envUint32Clamped("NEXUS_DISPATCH_BILLING_WINDOW_ORDERS", c.BillingDemotion.WindowOrders)
