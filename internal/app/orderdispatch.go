@@ -88,7 +88,9 @@ type orderDispatch struct {
 	// Drain is the operator's optional drain: it stops new orders, tickets and takeovers.
 	Drain  *drain.Controller
 	Intake *ops.Intake
-	params func(context.Context) (orderParams, error)
+	// FeeCover stops new orders while this Builder could not send their records.
+	FeeCover *ops.FeeCover
+	params   func(context.Context) (orderParams, error)
 	// readSession reads a session from the chain, without the session cache, which would follow
 	// the events of every session another Builder syncs an order of.
 	readSession func(ctx context.Context, sessionID string) (chaincli.SessionState, error)
@@ -378,8 +380,15 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	}
 	od.Recorder.SetTakeovers(od.Takeovers)
 	od.Intake = ops.NewIntake(deps.Config.IntakeFile, deps.Metrics, deps.Log)
+	if chain, ok := deps.TaskChain.(interface {
+		QueryFeeCover(ctx context.Context, gateway, payer string) (chaincli.FeeCover, error)
+	}); ok {
+		od.FeeCover = ops.NewFeeCover(func(ctx context.Context) (chaincli.FeeCover, error) {
+			return chain.QueryFeeCover(ctx, deps.BuilderAddress, deps.Signer.Address())
+		}, deps.Metrics, deps.Log)
+	}
 	od.Drain, err = drain.New(drain.Config{
-		Closed: od.Intake.Closed,
+		Closed: func() bool { return od.Intake.Closed() || od.FeeCover.Closed() },
 		Store:  deps.Store, LocalPubKey: func() string { return hex.EncodeToString(deps.Signer.PubKeyCompressed()) }, Holds: deps.Signer.Holds,
 		Log:        deps.Log,
 		OnDraining: od.Takeovers.EndUnsent,

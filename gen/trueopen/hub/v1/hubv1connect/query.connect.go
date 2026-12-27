@@ -134,6 +134,10 @@ const (
 	// QueryBuilderCompensationAccountProcedure is the fully-qualified name of the Query's
 	// BuilderCompensationAccount RPC.
 	QueryBuilderCompensationAccountProcedure = "/hub.v1.Query/BuilderCompensationAccount"
+	// QueryTxPolicyProcedure is the fully-qualified name of the Query's TxPolicy RPC.
+	QueryTxPolicyProcedure = "/hub.v1.Query/TxPolicy"
+	// QueryProtocolQuotaProcedure is the fully-qualified name of the Query's ProtocolQuota RPC.
+	QueryProtocolQuotaProcedure = "/hub.v1.Query/ProtocolQuota"
 )
 
 // QueryClient is a client for the hub.v1.Query service.
@@ -246,6 +250,10 @@ type QueryClient interface {
 	CandidatePoolSnapshotMember(context.Context, *connect.Request[v1.QueryCandidatePoolSnapshotMemberRequest]) (*connect.Response[v1.QueryCandidatePoolSnapshotMemberResponse], error)
 	// BuilderCompensationAccount executes the BuilderCompensationAccount operation.
 	BuilderCompensationAccount(context.Context, *connect.Request[v1.QueryBuilderCompensationAccountRequest]) (*connect.Response[v1.QueryBuilderCompensationAccountResponse], error)
+	// TxPolicy returns the rules on transaction fees in force.
+	TxPolicy(context.Context, *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error)
+	// ProtocolQuota returns what is left of an account's fee-free gas allowance.
+	ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error)
 }
 
 // NewQueryClient constructs a client for the hub.v1.Query service. By default, it uses the Connect
@@ -523,6 +531,18 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("BuilderCompensationAccount")),
 			connect.WithClientOptions(opts...),
 		),
+		txPolicy: connect.NewClient[v1.QueryTxPolicyRequest, v1.QueryTxPolicyResponse](
+			httpClient,
+			baseURL+QueryTxPolicyProcedure,
+			connect.WithSchema(queryMethods.ByName("TxPolicy")),
+			connect.WithClientOptions(opts...),
+		),
+		protocolQuota: connect.NewClient[v1.QueryProtocolQuotaRequest, v1.QueryProtocolQuotaResponse](
+			httpClient,
+			baseURL+QueryProtocolQuotaProcedure,
+			connect.WithSchema(queryMethods.ByName("ProtocolQuota")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -572,6 +592,8 @@ type queryClient struct {
 	timeoutBucket               *connect.Client[v1.QueryTimeoutBucketRequest, v1.QueryTimeoutBucketResponse]
 	candidatePoolSnapshotMember *connect.Client[v1.QueryCandidatePoolSnapshotMemberRequest, v1.QueryCandidatePoolSnapshotMemberResponse]
 	builderCompensationAccount  *connect.Client[v1.QueryBuilderCompensationAccountRequest, v1.QueryBuilderCompensationAccountResponse]
+	txPolicy                    *connect.Client[v1.QueryTxPolicyRequest, v1.QueryTxPolicyResponse]
+	protocolQuota               *connect.Client[v1.QueryProtocolQuotaRequest, v1.QueryProtocolQuotaResponse]
 }
 
 // Params calls hub.v1.Query.Params.
@@ -794,6 +816,16 @@ func (c *queryClient) BuilderCompensationAccount(ctx context.Context, req *conne
 	return c.builderCompensationAccount.CallUnary(ctx, req)
 }
 
+// TxPolicy calls hub.v1.Query.TxPolicy.
+func (c *queryClient) TxPolicy(ctx context.Context, req *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error) {
+	return c.txPolicy.CallUnary(ctx, req)
+}
+
+// ProtocolQuota calls hub.v1.Query.ProtocolQuota.
+func (c *queryClient) ProtocolQuota(ctx context.Context, req *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error) {
+	return c.protocolQuota.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the hub.v1.Query service.
 type QueryHandler interface {
 	// Params returns Hub parameters.
@@ -904,6 +936,10 @@ type QueryHandler interface {
 	CandidatePoolSnapshotMember(context.Context, *connect.Request[v1.QueryCandidatePoolSnapshotMemberRequest]) (*connect.Response[v1.QueryCandidatePoolSnapshotMemberResponse], error)
 	// BuilderCompensationAccount executes the BuilderCompensationAccount operation.
 	BuilderCompensationAccount(context.Context, *connect.Request[v1.QueryBuilderCompensationAccountRequest]) (*connect.Response[v1.QueryBuilderCompensationAccountResponse], error)
+	// TxPolicy returns the rules on transaction fees in force.
+	TxPolicy(context.Context, *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error)
+	// ProtocolQuota returns what is left of an account's fee-free gas allowance.
+	ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1177,6 +1213,18 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("BuilderCompensationAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryTxPolicyHandler := connect.NewUnaryHandler(
+		QueryTxPolicyProcedure,
+		svc.TxPolicy,
+		connect.WithSchema(queryMethods.ByName("TxPolicy")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryProtocolQuotaHandler := connect.NewUnaryHandler(
+		QueryProtocolQuotaProcedure,
+		svc.ProtocolQuota,
+		connect.WithSchema(queryMethods.ByName("ProtocolQuota")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/hub.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1267,6 +1315,10 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryCandidatePoolSnapshotMemberHandler.ServeHTTP(w, r)
 		case QueryBuilderCompensationAccountProcedure:
 			queryBuilderCompensationAccountHandler.ServeHTTP(w, r)
+		case QueryTxPolicyProcedure:
+			queryTxPolicyHandler.ServeHTTP(w, r)
+		case QueryProtocolQuotaProcedure:
+			queryProtocolQuotaHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1450,4 +1502,12 @@ func (UnimplementedQueryHandler) CandidatePoolSnapshotMember(context.Context, *c
 
 func (UnimplementedQueryHandler) BuilderCompensationAccount(context.Context, *connect.Request[v1.QueryBuilderCompensationAccountRequest]) (*connect.Response[v1.QueryBuilderCompensationAccountResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.BuilderCompensationAccount is not implemented"))
+}
+
+func (UnimplementedQueryHandler) TxPolicy(context.Context, *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.TxPolicy is not implemented"))
+}
+
+func (UnimplementedQueryHandler) ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.ProtocolQuota is not implemented"))
 }
