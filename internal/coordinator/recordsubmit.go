@@ -3,8 +3,8 @@ package coordinator
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"log/slog"
+	"math/big"
 	"strings"
 	"time"
 
