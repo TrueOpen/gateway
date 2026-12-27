@@ -67,6 +67,8 @@ const (
 	// CounterWinnerClass counts accepted orders by whether the winning Worker was bonded or
 	// unbonded in its candidate pool snapshot (WinnerBonded / WinnerUnstaked).
 	CounterWinnerClass = "winner_class"
+	// CounterIntakeChanges counts the changes of the order intake switch: "open" or "closed".
+	CounterIntakeChanges = "intake_changes"
 	// CounterInputRefusalsCharged counts the input refusals (INVALID_TICKET after an offer-stage
 	// read) charged to their operator's reject rate because another Worker accepted the order:
 	// "uncorroborated".

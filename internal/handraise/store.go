@@ -123,8 +123,8 @@ func (r *Registry) deleteKeys(keys []string) {
 	}
 }
 
-// persistRoot stores an issued root, its digest index and the latest pointer in one batch. The
-// stored bytes are the ones sent; a root is never signed twice.
+// persistRoot stores a signed root and its digest index in one batch. The stored bytes are the
+// ones sent; a root is never signed twice. persistLatestRoot makes it the latest.
 func (r *Registry) persistRoot(issued *IssuedRoot, raw []byte) error {
 	record := rootRecord{Digest: hex.EncodeToString(issued.Digest[:]), Root: raw, Leaves: make([][]byte, len(issued.Leaves))}
 	for i, leaf := range issued.Leaves {
@@ -142,9 +142,16 @@ func (r *Registry) persistRoot(issued *IssuedRoot, raw []byte) error {
 	if err := r.opts.Store.WriteBatch(
 		kv.WriteOp{NS: kv.NSHandraiseRoot, Key: key, Val: value},
 		kv.WriteOp{NS: kv.NSHandraiseRootDigest, Key: record.Digest, Val: []byte(key)},
-		kv.WriteOp{NS: kv.NSHandraise, Key: latestRootKey, Val: []byte(key)},
 	); err != nil {
 		return fmt.Errorf("store handraise root: %w", err)
+	}
+	return nil
+}
+
+func (r *Registry) persistLatestRoot(issued *IssuedRoot) error {
+	key := rootKey(issued.Root.GetRootHeight(), issued.Root.GetRootVersion())
+	if err := r.opts.Store.Set(kv.NSHandraise, latestRootKey, []byte(key)); err != nil {
+		return fmt.Errorf("store the latest handraise root: %w", err)
 	}
 	return nil
 }

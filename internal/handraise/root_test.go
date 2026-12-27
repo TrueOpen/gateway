@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 
+	"github.com/TrueOpen/nexus/internal/kv"
 	"github.com/TrueOpen/nexus/internal/servicekey"
 )
 
@@ -141,6 +143,139 @@ func TestRootCarriesTheHeightAfterItsChainReads(t *testing.T) {
 	}
 	if len(previous.Leaves) != 1 || len(next.Leaves) != 2 {
 		t.Fatalf("leaves = %d then %d, want 1 then 2", len(previous.Leaves), len(next.Leaves))
+	}
+}
+
+// rootWrites calls before ahead of every write of a root.
+type rootWrites struct {
+	kv.Store
+	before func()
+}
+
+func (s *rootWrites) WriteBatch(ops ...kv.WriteOp) error {
+	if len(ops) != 0 && ops[0].NS == kv.NSHandraiseRoot && s.before != nil {
+		s.before()
+	}
+	return s.Store.WriteBatch(ops...)
+}
+
+// Orders open rounds on the previous root while the next one is written.
+func TestRootWrittenWhileOrdersOpenIsNotOlderThanThem(t *testing.T) {
+	for _, overtaken := range []int{1, 2, 5} {
+		t.Run(fmt.Sprint(overtaken, " orders in a row"), func(t *testing.T) {
+			e := newEnv(t)
+			store := &rootWrites{Store: e.store}
+			e.store = store
+			e.reg = e.open()
+			a, b := e.addCortex(0x11, 1), e.addCortex(0x12, 2)
+			e.mustAccept(a, e.handraise(a, 100, 1))
+			previous := e.mustIssue()
+			e.mustAccept(b, e.handraise(b, 100, 1))
+
+			type bound struct {
+				esh  uint64
+				root *IssuedRoot
+			}
+			rounds := make(chan bound, overtaken)
+			open := func(esh uint64) {
+				root, _ := e.reg.LatestRootForOrder(esh)
+				rounds <- bound{esh, root}
+			}
+			height, writes := uint64(100), 0
+			store.before = func() {
+				if writes++; writes > overtaken {
+					return
+				}
+				height += 3
+				e.height.set(height)
+				if writes < issueTries {
+					open(height + 1)
+					return
+				}
+				go open(height + 1) // held until the root is out
+				time.Sleep(20 * time.Millisecond)
+			}
+			next := e.mustIssue()
+			if want := min(overtaken+1, issueTries); writes != want {
+				t.Fatalf("%d writes, want %d", writes, want)
+			}
+			for range min(overtaken, issueTries) {
+				r := <-rounds
+				if r.root == next {
+					continue
+				}
+				if r.root != previous {
+					t.Fatal("a round is bound to a root that was never out")
+				}
+				if next.Root.GetRootHeight()+2 <= r.esh {
+					t.Fatalf("root height %d, for an order of height %d that opened before it", next.Root.GetRootHeight(), r.esh)
+				}
+			}
+			if got, _ := e.reg.LatestRoot(); got != next || next.Root.GetRootHeight() > height {
+				t.Fatalf("latest root height %d, chain height %d", next.Root.GetRootHeight(), height)
+			}
+			if again := e.open(); func() bool { l, _ := again.LatestRoot(); return l == nil || l.Digest != next.Digest }() {
+				t.Fatal("a restart loads another root")
+			}
+		})
+	}
+}
+
+// noLatest refuses to store which root is the latest, as a process that dies before it does.
+type noLatest struct {
+	rootWrites
+	dead bool
+}
+
+func (s *noLatest) Set(ns kv.Namespace, key string, val []byte) error {
+	if s.dead && ns == kv.NSHandraise && key == latestRootKey {
+		return errors.New("dead")
+	}
+	return s.Store.Set(ns, key, val)
+}
+
+// An order opens a round while the next root is written, and the Builder dies before that root is
+// the latest. The restarted Builder goes on with the root the round used.
+func TestRestartLoadsTheRootTheLastRoundCouldUse(t *testing.T) {
+	e := newEnv(t)
+	store := &noLatest{rootWrites: rootWrites{Store: e.store}}
+	e.store = store
+	e.reg = e.open()
+	a, b := e.addCortex(0x11, 1), e.addCortex(0x12, 2)
+	e.mustAccept(a, e.handraise(a, 100, 1))
+	previous := e.mustIssue()
+	e.mustAccept(b, e.handraise(b, 100, 1))
+	store.dead = true
+	if _, err := e.reg.IssueRoot(context.Background()); err == nil {
+		t.Fatal("a root is out that a restart would not know")
+	}
+	if got, _ := e.reg.LatestRootForOrder(104); got != previous {
+		t.Fatal("the round uses a root that is not out")
+	}
+	e.reg = e.open()
+	if got, ok := e.reg.LatestRoot(); !ok || got.Digest != previous.Digest {
+		t.Fatal("the restarted Builder goes on with another root than the round used")
+	}
+	store.dead = false
+	e.height.set(104)
+	if next := e.mustIssue(); next.Root.GetRootHeight() != 104 || len(next.Leaves) != 2 {
+		t.Fatalf("root after the restart: height %d, %d leaves", next.Root.GetRootHeight(), len(next.Leaves))
+	}
+}
+
+// Within one block the next root would only count up its version.
+func TestNextVersionOfARootMovesUpToAnOpenRound(t *testing.T) {
+	e := newEnv(t)
+	a, b := e.addCortex(0x11, 1), e.addCortex(0x12, 2)
+	e.mustAccept(a, e.handraise(a, 100, 1))
+	e.mustIssue()
+	e.mustAccept(b, e.handraise(b, 100, 1))
+	if _, ok := e.reg.LatestRootForOrder(103); !ok { // the Registry's height source trails by two blocks
+		t.Fatal("no root")
+	}
+	next := e.mustIssue()
+	if next.Root.GetRootHeight() != 102 || next.Root.GetRootVersion() != 0 {
+		t.Fatalf("root (%d, %d), want (102, 0)", next.Root.GetRootHeight(), next.Root.GetRootVersion())
 	}
 }
 

@@ -83,8 +83,8 @@ func (r *IssuedRoot) Proof(index uint32) (*taskv1.HandraiseInclusionProofV1, err
 // root or the latest root is not signed by this Builder's current service key (the key was
 // rotated), and returns it; otherwise it returns nil.
 // root_height is the local chain height when the leaves are collected (never below the latest
-// root's); root_version counts up
-// from 0 within one root_height.
+// root's, nor below what LatestRootForOrder promised an order); root_version counts up from 0
+// within one root_height.
 // While this Builder's own rotation is pending, roots are still signed by the current key: the
 // orders already dispatched open their next rounds on them. Such a root carries a root_height
 // below the effective height, so the retired key still proves it after the cutover; at or above
@@ -150,33 +150,93 @@ func (r *Registry) IssueRoot(ctx context.Context) (*IssuedRoot, error) {
 		last != nil && signedBy(last, key) && equalDigests(last.leafDigests, digests) {
 		return nil, nil
 	}
-	var version uint64
-	if last != nil && height == last.Root.GetRootHeight() {
-		version = last.Root.GetRootVersion() + 1
-	}
 	rootHash := dispatch.HandraiseRoot(digests)
-	root := &taskv1.SignedHandraiseRootV1{
-		ChainId:        r.opts.ChainID,
-		BuilderAddress: r.opts.BuilderAddress,
-		RootHeight:     height,
-		RootVersion:    version,
-		LeafCount:      uint32(len(leaves)),
-		Root:           rootHash[:],
+	for try := 1; ; try++ {
+		held := try == issueTries
+		if held {
+			// Orders keep overtaking the write below, on a slow disk. Hold them for one write.
+			r.bindMu.Lock()
+			defer r.bindMu.Unlock()
+		}
+		r.mu.Lock()
+		height = max(height, r.floor)
+		r.mu.Unlock()
+		if rotation != nil && height >= rotation.EffectiveHeight {
+			r.restoreTraces(traces)
+			return nil, fmt.Errorf("%w: root height %d, effective height %d", ErrBuilderCutoverUnseen, height, rotation.EffectiveHeight)
+		}
+		var version uint64
+		if last != nil && height == last.Root.GetRootHeight() {
+			version = last.Root.GetRootVersion() + 1
+		}
+		root := &taskv1.SignedHandraiseRootV1{
+			ChainId:        r.opts.ChainID,
+			BuilderAddress: r.opts.BuilderAddress,
+			RootHeight:     height,
+			RootVersion:    version,
+			LeafCount:      uint32(len(leaves)),
+			Root:           rootHash[:],
+		}
+		raw, digest, err := signRoot(key, root)
+		if err != nil {
+			r.restoreTraces(traces)
+			return nil, err
+		}
+		issued := &IssuedRoot{Root: root, Leaves: leaves, Digest: digest, leafDigests: digests}
+		if err := r.persistRoot(issued, raw); err != nil {
+			r.restoreTraces(traces)
+			return nil, err
+		}
+		current, err := r.makeLatest(issued, held)
+		if err != nil {
+			r.restoreTraces(traces)
+			return nil, err
+		}
+		if current {
+			return issued, nil
+		}
 	}
-	raw, digest, err := signRoot(key, root)
-	if err != nil {
-		r.restoreTraces(traces)
-		return nil, err
+}
+
+// makeLatest makes a stored root the latest one, in the store and in memory, unless an order has
+// asked for a newer height since it was signed. No round opens in between, so the root a restart
+// loads is the one the last rounds could use. held tells that the caller holds bindMu.
+func (r *Registry) makeLatest(issued *IssuedRoot, held bool) (bool, error) {
+	if !held {
+		r.bindMu.Lock()
+		defer r.bindMu.Unlock()
 	}
-	issued := &IssuedRoot{Root: root, Leaves: leaves, Digest: digest, leafDigests: digests}
-	if err := r.persistRoot(issued, raw); err != nil {
-		r.restoreTraces(traces)
-		return nil, err
+	r.mu.Lock()
+	overtaken := issued.Root.GetRootHeight() < r.floor
+	r.mu.Unlock()
+	if overtaken {
+		return false, nil
+	}
+	if err := r.persistLatestRoot(issued); err != nil {
+		return false, err
 	}
 	r.mu.Lock()
 	r.latest = issued
 	r.mu.Unlock()
-	return issued, nil
+	return true, nil
+}
+
+// issueTries is the try of a root issuance that no order can overtake.
+const issueTries = 3
+
+// LatestRootForOrder returns the latest issued root for a round of an order with the given
+// earliest_submit_height. Every root issued from now on carries at least the height before
+// earliestSubmitHeight, also one whose leaves are collected already: root_height tells which roots
+// this round could use.
+func (r *Registry) LatestRootForOrder(earliestSubmitHeight uint64) (*IssuedRoot, bool) {
+	r.bindMu.RLock()
+	defer r.bindMu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if earliestSubmitHeight > 0 {
+		r.floor = max(r.floor, earliestSubmitHeight-1)
+	}
+	return r.latest, r.latest != nil
 }
 
 // signedBy reports whether issued is signed by key under its nonce: after a rotation the same
