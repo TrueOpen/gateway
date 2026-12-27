@@ -169,6 +169,9 @@ audit_material:
 - Every Task Builder with a copy attests and is listed as a holder. Any holder
   may rule, on availability only: "cannot serve it" lets the Verifiers fetch
   the bundle from the Worker at once. The content is judged by the Verifiers.
+  A report names the first holder on the list, and only that gateway answers it
+  by itself. While it is down, the Worker is opened as a source later: at the
+  end of the no-progress window or at the deadline of the Verifier's submission.
 - Under rule 0 nothing changes and the new fields are not sent.
 
 ## How a report is ruled

@@ -51,6 +51,15 @@ func (c *commitRig) submit(m *taskv1.WorkerMaterialCommitmentV1) error {
 	return err
 }
 
+// enqueue records a copy with its attestation, as after a replica.
+func (c *commitRig) enqueue(t *testing.T) {
+	t.Helper()
+	e := c.entry()
+	if err := c.svc.store.PutCopy(Record{TaskID: e.TaskID, BundleHash: e.BundleHash}, &e); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (c *commitRig) entry() OutboxEntry {
 	return OutboxEntry{TaskID: hex.EncodeToString(c.task), BundleHash: hex.EncodeToString(c.bundle), SizeBytes: 100,
 		KeyFingerprint: hex.EncodeToString(c.fp), LockedAtHeight: 90}
@@ -100,9 +109,7 @@ func TestCommitmentIsCheckedAndOnePerTask(t *testing.T) {
 func TestOutboxCarriesTheCommitmentAndEveryHolderAttests(t *testing.T) {
 	c := newCommitRig(t)
 	ctx, att := context.Background(), &fakeAttester{}
-	if err := c.svc.store.Enqueue(c.entry()); err != nil {
-		t.Fatal(err)
-	}
+	c.enqueue(t)
 	flush := func(height uint64) int {
 		c.chain.setHeight(height)
 		n, err := c.svc.FlushOutbox(ctx, att)
@@ -152,9 +159,7 @@ func TestOutboxOmitsTheCommitmentUnderRuleZero(t *testing.T) {
 	if err := c.submit(c.commitment(t, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.svc.store.Enqueue(c.entry()); err != nil {
-		t.Fatal(err)
-	}
+	c.enqueue(t)
 	att := &fakeAttester{}
 	if n, err := c.svc.FlushOutbox(context.Background(), att); err != nil || n != 1 {
 		t.Fatalf("%d %v", n, err)

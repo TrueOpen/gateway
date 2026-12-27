@@ -323,6 +323,30 @@ func TestReplicaServesWhileTheHolderIsDown(t *testing.T) {
 	}
 }
 
+// Under material_lock_rule 1 every copy is attested, once.
+func TestACopyIsAttestedWhenTheWorkerCommitted(t *testing.T) {
+	n := newNet(t, 3)
+	n.lock()
+	lock := n.rig.chain.view(n.rig.task).Material
+	lock.WorkerRegistered, lock.HolderBuilders = true, []string{n.nodes[0].op}
+	second := n.nodes[1]
+	for i := 0; i < 2; i++ {
+		if err := n.copyTo(second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := n.record(second); !ok {
+		t.Fatal("no record")
+	}
+	entries, err := second.store.Outbox(0)
+	if err != nil || len(entries) != 1 || entries[0].TaskID != hex.EncodeToString(n.rig.task) {
+		t.Fatalf("outbox %+v %v", entries, err)
+	}
+	if sent, err := second.svc.FlushOutbox(context.Background(), second.att); err != nil || sent != 1 {
+		t.Fatalf("sent %d %v", sent, err)
+	}
+}
+
 // The audit key goes only to a selected Task Builder whose registered, ACTIVE
 // service key signed the request and which the authorizer admits; it is sealed
 // to that key, and no log holds it.
