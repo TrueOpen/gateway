@@ -413,6 +413,17 @@ func TestDiffusionPreRecordUploadHoldPromoteAndRetry(t *testing.T) {
 	if confirm.RetentionUntilHeight != env.fx.authority.height+50 || len(confirm.Signature) == 0 {
 		t.Fatalf("unexpected storage confirmation: %+v", confirm)
 	}
+	outputHash, err := hex.DecodeString(meta.Key.ContentHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held, err := env.service.HoldsDiffusionOutput(ctx, meta.Key.SessionID, meta.Key.TaskID, outputHash); err != nil || !held {
+		t.Fatalf("HoldsDiffusionOutput of a stored file = %v, %v", held, err)
+	}
+	outputHash[0] ^= 1
+	if held, err := env.service.HoldsDiffusionOutput(ctx, meta.Key.SessionID, meta.Key.TaskID, outputHash); err != nil || held {
+		t.Fatalf("HoldsDiffusionOutput of another hash = %v, %v", held, err)
+	}
 
 	// Exact retry must return the same persisted confirmation without re-signing, even if height advances.
 	env.fx.authority.height += 5

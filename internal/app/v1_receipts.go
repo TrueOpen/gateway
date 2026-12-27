@@ -124,6 +124,9 @@ func registerV1Receipts(w *v1Wiring) error {
 	if w.billing != nil {
 		deps.Outcomes = w.billing
 	}
+	if w.outputs != nil {
+		deps.Outputs = w.outputs
+	}
 	if w.orderPath != nil && w.orderPath.BillingTracker != nil {
 		deps.Tracker = w.orderPath.BillingTracker
 	}

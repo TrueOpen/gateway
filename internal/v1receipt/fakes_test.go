@@ -1,6 +1,7 @@
 package v1receipt
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -65,6 +66,7 @@ type chainTask struct {
 	opsForce    bool
 	fromBuilder bool // the receipt itself came in a Builder batch
 	evidence    []*taskv1.EvidenceCommitmentV1
+	outputHash  []byte
 	attestCount int
 }
 
@@ -119,7 +121,7 @@ func (c *fakeChain) InferReceipt(_ context.Context, taskID string) (*taskv1.Infe
 	if !ok {
 		return nil, fmt.Errorf("x: %w", chaincli.ErrNotFound)
 	}
-	return &taskv1.InferReceiptState{InferReceiptHash: []byte("h"), GeneratedTokenCount: t.units, RequiredEvidenceCommitments: t.evidence}, nil
+	return &taskv1.InferReceiptState{InferReceiptHash: []byte("h"), GeneratedTokenCount: t.units, RequiredEvidenceCommitments: t.evidence, OutputHash: t.outputHash}, nil
 }
 
 func (c *fakeChain) Task(_ context.Context, taskID string) (TaskFacts, error) {
@@ -434,6 +436,29 @@ func (o *fakeOutcomes) set(taskID string, v billingcheck.TaskBillingOutcome) {
 	o.mu.Unlock()
 }
 
+// fakeOutputs is the task data store: the output hash held per task.
+type fakeOutputs struct {
+	mu   sync.Mutex
+	held map[string][]byte
+	err  error
+}
+
+func (o *fakeOutputs) hold(taskID string, hash []byte) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.held[taskID] = hash
+}
+
+func (o *fakeOutputs) HoldsDiffusionOutput(_ context.Context, _, taskID string, outputHash []byte) (bool, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.err != nil {
+		return false, o.err
+	}
+	h, ok := o.held[taskID]
+	return ok && bytes.Equal(h, outputHash), nil
+}
+
 type harness struct {
 	t     *testing.T
 	store kv.Store
@@ -441,6 +466,7 @@ type harness struct {
 	sub   *fakeSubmitter
 	coord *fakeCoord
 	out   *fakeOutcomes
+	files *fakeOutputs
 	svc   *Service
 	cfg   Config
 }
@@ -452,14 +478,15 @@ func newHarness(t *testing.T, store kv.Store) *harness {
 	}
 	chain := newFakeChain()
 	h := &harness{t: t, store: store, chain: chain, sub: newFakeSubmitter(chain), coord: newFakeCoord(),
-		out: &fakeOutcomes{byTask: map[string]billingcheck.TaskBillingOutcome{}},
-		cfg: Config{BatchInterval: 200 * time.Millisecond, OutcomeWait: 300 * time.Millisecond, Tick: 5 * time.Millisecond, HeightPoll: 5 * time.Millisecond}}
+		out:   &fakeOutcomes{byTask: map[string]billingcheck.TaskBillingOutcome{}},
+		files: &fakeOutputs{held: map[string][]byte{}},
+		cfg:   Config{BatchInterval: 200 * time.Millisecond, OutcomeWait: 300 * time.Millisecond, Tick: 5 * time.Millisecond, HeightPoll: 5 * time.Millisecond}}
 	return h
 }
 
 func (h *harness) start() {
 	h.t.Helper()
-	h.svc = New(h.cfg, Deps{Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Coord: h.coord,
+	h.svc = New(h.cfg, Deps{Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Outputs: h.files, Coord: h.coord,
 		Pauses: NewPauseSet(nil, true)})
 	if err := h.svc.Start(context.Background()); err != nil {
 		h.t.Fatal(err)
