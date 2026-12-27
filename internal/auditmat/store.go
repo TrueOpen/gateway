@@ -184,31 +184,39 @@ func (s *Store) Commit(r Record, entry OutboxEntry) (stored Record, existing boo
 		}
 		return have, false, ErrPhaseTaken
 	}
-	seq := uint64(1)
-	if value, closer, err := s.db.Get([]byte(seqKey)); err == nil {
-		seq = binary.BigEndian.Uint64(value) + 1
-		closer.Close()
-	} else if !errors.Is(err, pebble.ErrNotFound) {
-		return Record{}, false, err
-	}
-	entry.Seq = seq
 	rec, err := json.Marshal(r)
-	if err != nil {
-		return Record{}, false, err
-	}
-	out, err := json.Marshal(entry)
 	if err != nil {
 		return Record{}, false, err
 	}
 	b := s.db.NewBatch()
 	defer b.Close()
 	_ = b.Set(matKey(r.TaskID, r.BundleHash), rec, nil)
-	_ = b.Set(outboxKey(seq), out, nil)
-	_ = b.Set([]byte(seqKey), binary.BigEndian.AppendUint64(nil, seq), nil)
+	if err := s.appendOutbox(b, entry); err != nil {
+		return Record{}, false, err
+	}
 	if err := b.Commit(pebble.Sync); err != nil {
 		return Record{}, false, err
 	}
 	return r, false, nil
+}
+
+// appendOutbox adds entry under the next sequence number to b. The caller
+// holds mu.
+func (s *Store) appendOutbox(b *pebble.Batch, entry OutboxEntry) error {
+	entry.Seq = 1
+	if value, closer, err := s.db.Get([]byte(seqKey)); err == nil {
+		entry.Seq = binary.BigEndian.Uint64(value) + 1
+		closer.Close()
+	} else if !errors.Is(err, pebble.ErrNotFound) {
+		return err
+	}
+	out, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	_ = b.Set(outboxKey(entry.Seq), out, nil)
+	_ = b.Set([]byte(seqKey), binary.BigEndian.AppendUint64(nil, entry.Seq), nil)
+	return nil
 }
 
 // PutRecord rewrites an existing record (synced).

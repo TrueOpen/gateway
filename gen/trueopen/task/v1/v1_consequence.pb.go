@@ -390,6 +390,68 @@ func (V1MaterialPhaseV1) EnumDescriptor() ([]byte, []int) {
 	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{5}
 }
 
+// V1MaterialSourcesOpenReasonV1 is why the material sources of a task opened.
+type V1MaterialSourcesOpenReasonV1 int32
+
+const (
+	// The sources are closed.
+	V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED V1MaterialSourcesOpenReasonV1 = 0
+	// The bundle was registered while no Task Builder held it.
+	V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_HOLDER V1MaterialSourcesOpenReasonV1 = 1
+	// A holder stated that it cannot serve the bundle.
+	V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_HOLDER_UNAVAILABLE V1MaterialSourcesOpenReasonV1 = 2
+	// A seat reported the bundle unavailable and still had not committed after
+	// material_no_progress_blocks, or when its commit window ended.
+	V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_PROGRESS V1MaterialSourcesOpenReasonV1 = 3
+	// A reference Verifier reported the bundle unavailable.
+	V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_REFERENCE_REPORT V1MaterialSourcesOpenReasonV1 = 4
+)
+
+// Enum value maps for V1MaterialSourcesOpenReasonV1.
+var (
+	V1MaterialSourcesOpenReasonV1_name = map[int32]string{
+		0: "V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED",
+		1: "V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_HOLDER",
+		2: "V1_MATERIAL_SOURCES_OPEN_REASON_V1_HOLDER_UNAVAILABLE",
+		3: "V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_PROGRESS",
+		4: "V1_MATERIAL_SOURCES_OPEN_REASON_V1_REFERENCE_REPORT",
+	}
+	V1MaterialSourcesOpenReasonV1_value = map[string]int32{
+		"V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED":        0,
+		"V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_HOLDER":          1,
+		"V1_MATERIAL_SOURCES_OPEN_REASON_V1_HOLDER_UNAVAILABLE": 2,
+		"V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_PROGRESS":        3,
+		"V1_MATERIAL_SOURCES_OPEN_REASON_V1_REFERENCE_REPORT":   4,
+	}
+)
+
+func (x V1MaterialSourcesOpenReasonV1) Enum() *V1MaterialSourcesOpenReasonV1 {
+	p := new(V1MaterialSourcesOpenReasonV1)
+	*p = x
+	return p
+}
+
+func (x V1MaterialSourcesOpenReasonV1) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (V1MaterialSourcesOpenReasonV1) Descriptor() protoreflect.EnumDescriptor {
+	return file_task_v1_v1_consequence_proto_enumTypes[6].Descriptor()
+}
+
+func (V1MaterialSourcesOpenReasonV1) Type() protoreflect.EnumType {
+	return &file_task_v1_v1_consequence_proto_enumTypes[6]
+}
+
+func (x V1MaterialSourcesOpenReasonV1) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use V1MaterialSourcesOpenReasonV1.Descriptor instead.
+func (V1MaterialSourcesOpenReasonV1) EnumDescriptor() ([]byte, []int) {
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{6}
+}
+
 // MaterialLockState is the audit material record of one sampled task. Fields
 // 1-12 are the design's MaterialLockState; 13-20 carry the window the Worker
 // is in before a material receipt is locked.
@@ -430,8 +492,22 @@ type MaterialLockState struct {
 	// locked material (the batch submitter, or the signer of a self-rescued
 	// receipt). Verifiers download from it and only it rules on the material.
 	HolderBuilder string `protobuf:"bytes,19,opt,name=holder_builder,json=holderBuilder,proto3" json:"holder_builder,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// material_lock_rule 1: the operator address of every Task Builder that holds
+	// the locked bundle, in the order they were recorded; the first is
+	// holder_builder. Empty when only the Worker registered the bundle.
+	HolderBuilders []string `protobuf:"bytes,20,rep,name=holder_builders,json=holderBuilders,proto3" json:"holder_builders,omitempty"`
+	// The bundle was registered by the Worker with MsgRegisterAuditMaterial.
+	WorkerRegistered bool `protobuf:"varint,21,opt,name=worker_registered,json=workerRegistered,proto3" json:"worker_registered,omitempty"`
+	// Height the sources opened: from then on the Verifiers of the task may also
+	// fetch the bundle from the Worker. Zero while they are closed; they open at
+	// most once.
+	SourcesOpenHeight uint64                        `protobuf:"varint,22,opt,name=sources_open_height,json=sourcesOpenHeight,proto3" json:"sources_open_height,omitempty"`
+	SourcesOpenReason V1MaterialSourcesOpenReasonV1 `protobuf:"varint,23,opt,name=sources_open_reason,json=sourcesOpenReason,proto3,enum=task.v1.V1MaterialSourcesOpenReasonV1" json:"sources_open_reason,omitempty"`
+	// Opening the sources restarted the commit window of the seats without a
+	// commitment, or the reference window.
+	WindowsRestarted bool `protobuf:"varint,24,opt,name=windows_restarted,json=windowsRestarted,proto3" json:"windows_restarted,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *MaterialLockState) Reset() {
@@ -597,6 +673,41 @@ func (x *MaterialLockState) GetHolderBuilder() string {
 	return ""
 }
 
+func (x *MaterialLockState) GetHolderBuilders() []string {
+	if x != nil {
+		return x.HolderBuilders
+	}
+	return nil
+}
+
+func (x *MaterialLockState) GetWorkerRegistered() bool {
+	if x != nil {
+		return x.WorkerRegistered
+	}
+	return false
+}
+
+func (x *MaterialLockState) GetSourcesOpenHeight() uint64 {
+	if x != nil {
+		return x.SourcesOpenHeight
+	}
+	return 0
+}
+
+func (x *MaterialLockState) GetSourcesOpenReason() V1MaterialSourcesOpenReasonV1 {
+	if x != nil {
+		return x.SourcesOpenReason
+	}
+	return V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED
+}
+
+func (x *MaterialLockState) GetWindowsRestarted() bool {
+	if x != nil {
+		return x.WindowsRestarted
+	}
+	return false
+}
+
 // MinerEscalationState is the escalation after a Worker's hard reject
 // (key worker).
 type MinerEscalationState struct {
@@ -617,7 +728,9 @@ type MinerEscalationState struct {
 	DrawnOrders         uint32 `protobuf:"varint,12,opt,name=drawn_orders,json=drawnOrders,proto3" json:"drawn_orders,omitempty"`
 	ResolvedOrders      uint32 `protobuf:"varint,13,opt,name=resolved_orders,json=resolvedOrders,proto3" json:"resolved_orders,omitempty"`
 	// Model of the origin hard reject.
-	ModelId       []byte `protobuf:"bytes,14,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	ModelId []byte `protobuf:"bytes,14,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// material_lock_rule 1: times the supplement phase was extended.
+	Extensions    uint32 `protobuf:"varint,15,opt,name=extensions,proto3" json:"extensions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -748,6 +861,13 @@ func (x *MinerEscalationState) GetModelId() []byte {
 		return x.ModelId
 	}
 	return nil
+}
+
+func (x *MinerEscalationState) GetExtensions() uint32 {
+	if x != nil {
+		return x.Extensions
+	}
+	return 0
 }
 
 // SporadicHitEntryV1 is one sporadic hit of a Worker.
@@ -1084,10 +1204,14 @@ func (x *V1LatePeriodEntryV1) GetProbeRefusal() bool {
 
 // V1UnsubmittedEntryV1 is one audit whose material was never delivered.
 type V1UnsubmittedEntryV1 struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	EffectId      uint64                 `protobuf:"varint,1,opt,name=effect_id,json=effectId,proto3" json:"effect_id,omitempty"`
-	Height        uint64                 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
-	TaskId        []byte                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 0 when nothing was to be executed.
+	EffectId uint64 `protobuf:"varint,1,opt,name=effect_id,json=effectId,proto3" json:"effect_id,omitempty"`
+	Height   uint64 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
+	TaskId   []byte `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// Kept for the record only, not counted later (late_unsubmitted_rule 1 with
+	// every value zero).
+	Uncounted     bool `protobuf:"varint,4,opt,name=uncounted,proto3" json:"uncounted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1141,6 +1265,13 @@ func (x *V1UnsubmittedEntryV1) GetTaskId() []byte {
 		return x.TaskId
 	}
 	return nil
+}
+
+func (x *V1UnsubmittedEntryV1) GetUncounted() bool {
+	if x != nil {
+		return x.Uncounted
+	}
+	return false
 }
 
 // WorkerV1LateLedgerState is a Worker's late submission ledger (key worker):
@@ -1588,8 +1719,11 @@ type PendingCheatEffectState struct {
 	// Executing the effect failed; it is frozen until governance applies or
 	// cancels it.
 	ExecutionFailed bool `protobuf:"varint,23,opt,name=execution_failed,json=executionFailed,proto3" json:"execution_failed,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Executing the effect leaves the trigger batch alone: it is neither held nor
+	// forfeited (MATERIAL_EXPIRED under late_unsubmitted_rule 1 only).
+	KeepBatch     bool `protobuf:"varint,24,opt,name=keep_batch,json=keepBatch,proto3" json:"keep_batch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PendingCheatEffectState) Reset() {
@@ -1779,6 +1913,13 @@ func (x *PendingCheatEffectState) GetBrakeReleased() bool {
 func (x *PendingCheatEffectState) GetExecutionFailed() bool {
 	if x != nil {
 		return x.ExecutionFailed
+	}
+	return false
+}
+
+func (x *PendingCheatEffectState) GetKeepBatch() bool {
+	if x != nil {
+		return x.KeepBatch
 	}
 	return false
 }
@@ -2685,8 +2826,13 @@ type EventV1MaterialLocked struct {
 	BundleHash           []byte                 `protobuf:"bytes,3,opt,name=bundle_hash,json=bundleHash,proto3" json:"bundle_hash,omitempty"`
 	VerifyDeadlineHeight uint64                 `protobuf:"varint,4,opt,name=verify_deadline_height,json=verifyDeadlineHeight,proto3" json:"verify_deadline_height,omitempty"`
 	IsReupload           bool                   `protobuf:"varint,5,opt,name=is_reupload,json=isReupload,proto3" json:"is_reupload,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// material_lock_rule 1: the Task Builder this lock recorded as a holder;
+	// empty when the Worker registered the bundle itself. Emitted again for each
+	// further holder, with the unchanged verify_deadline_height.
+	HolderBuilder      string `protobuf:"bytes,6,opt,name=holder_builder,json=holderBuilder,proto3" json:"holder_builder,omitempty"`
+	RegisteredByWorker bool   `protobuf:"varint,7,opt,name=registered_by_worker,json=registeredByWorker,proto3" json:"registered_by_worker,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EventV1MaterialLocked) Reset() {
@@ -2754,6 +2900,90 @@ func (x *EventV1MaterialLocked) GetIsReupload() bool {
 	return false
 }
 
+func (x *EventV1MaterialLocked) GetHolderBuilder() string {
+	if x != nil {
+		return x.HolderBuilder
+	}
+	return ""
+}
+
+func (x *EventV1MaterialLocked) GetRegisteredByWorker() bool {
+	if x != nil {
+		return x.RegisteredByWorker
+	}
+	return false
+}
+
+// EventV1MaterialSourcesOpened is emitted when the Verifiers of a task may also
+// fetch its bundle from the Worker.
+type EventV1MaterialSourcesOpened struct {
+	state            protoimpl.MessageState        `protogen:"open.v1"`
+	TaskId           []byte                        `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Worker           string                        `protobuf:"bytes,2,opt,name=worker,proto3" json:"worker,omitempty"`
+	Reason           V1MaterialSourcesOpenReasonV1 `protobuf:"varint,3,opt,name=reason,proto3,enum=task.v1.V1MaterialSourcesOpenReasonV1" json:"reason,omitempty"`
+	WindowsRestarted bool                          `protobuf:"varint,4,opt,name=windows_restarted,json=windowsRestarted,proto3" json:"windows_restarted,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *EventV1MaterialSourcesOpened) Reset() {
+	*x = EventV1MaterialSourcesOpened{}
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventV1MaterialSourcesOpened) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventV1MaterialSourcesOpened) ProtoMessage() {}
+
+func (x *EventV1MaterialSourcesOpened) ProtoReflect() protoreflect.Message {
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventV1MaterialSourcesOpened.ProtoReflect.Descriptor instead.
+func (*EventV1MaterialSourcesOpened) Descriptor() ([]byte, []int) {
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *EventV1MaterialSourcesOpened) GetTaskId() []byte {
+	if x != nil {
+		return x.TaskId
+	}
+	return nil
+}
+
+func (x *EventV1MaterialSourcesOpened) GetWorker() string {
+	if x != nil {
+		return x.Worker
+	}
+	return ""
+}
+
+func (x *EventV1MaterialSourcesOpened) GetReason() V1MaterialSourcesOpenReasonV1 {
+	if x != nil {
+		return x.Reason
+	}
+	return V1MaterialSourcesOpenReasonV1_V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED
+}
+
+func (x *EventV1MaterialSourcesOpened) GetWindowsRestarted() bool {
+	if x != nil {
+		return x.WindowsRestarted
+	}
+	return false
+}
+
 // EventV1MaterialWindowExpired is emitted when a Worker-side material window
 // runs out: the late window opens, or the material expires.
 type EventV1MaterialWindowExpired struct {
@@ -2769,7 +2999,7 @@ type EventV1MaterialWindowExpired struct {
 
 func (x *EventV1MaterialWindowExpired) Reset() {
 	*x = EventV1MaterialWindowExpired{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[25]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2781,7 +3011,7 @@ func (x *EventV1MaterialWindowExpired) String() string {
 func (*EventV1MaterialWindowExpired) ProtoMessage() {}
 
 func (x *EventV1MaterialWindowExpired) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[25]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2794,7 +3024,7 @@ func (x *EventV1MaterialWindowExpired) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventV1MaterialWindowExpired.ProtoReflect.Descriptor instead.
 func (*EventV1MaterialWindowExpired) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{25}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *EventV1MaterialWindowExpired) GetTaskId() []byte {
@@ -2841,7 +3071,7 @@ type EventV1MaterialDisputeResolved struct {
 
 func (x *EventV1MaterialDisputeResolved) Reset() {
 	*x = EventV1MaterialDisputeResolved{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[26]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2853,7 +3083,7 @@ func (x *EventV1MaterialDisputeResolved) String() string {
 func (*EventV1MaterialDisputeResolved) ProtoMessage() {}
 
 func (x *EventV1MaterialDisputeResolved) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[26]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2866,7 +3096,7 @@ func (x *EventV1MaterialDisputeResolved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventV1MaterialDisputeResolved.ProtoReflect.Descriptor instead.
 func (*EventV1MaterialDisputeResolved) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{26}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *EventV1MaterialDisputeResolved) GetTaskId() []byte {
@@ -2933,7 +3163,7 @@ type EventV1LateSubmissionCharged struct {
 
 func (x *EventV1LateSubmissionCharged) Reset() {
 	*x = EventV1LateSubmissionCharged{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[27]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2945,7 +3175,7 @@ func (x *EventV1LateSubmissionCharged) String() string {
 func (*EventV1LateSubmissionCharged) ProtoMessage() {}
 
 func (x *EventV1LateSubmissionCharged) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[27]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2958,7 +3188,7 @@ func (x *EventV1LateSubmissionCharged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventV1LateSubmissionCharged.ProtoReflect.Descriptor instead.
 func (*EventV1LateSubmissionCharged) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{27}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *EventV1LateSubmissionCharged) GetWorker() string {
@@ -3010,7 +3240,7 @@ type EventMinerGrayReviewOpened struct {
 
 func (x *EventMinerGrayReviewOpened) Reset() {
 	*x = EventMinerGrayReviewOpened{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[28]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3022,7 +3252,7 @@ func (x *EventMinerGrayReviewOpened) String() string {
 func (*EventMinerGrayReviewOpened) ProtoMessage() {}
 
 func (x *EventMinerGrayReviewOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[28]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3035,7 +3265,7 @@ func (x *EventMinerGrayReviewOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerGrayReviewOpened.ProtoReflect.Descriptor instead.
 func (*EventMinerGrayReviewOpened) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{28}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *EventMinerGrayReviewOpened) GetWorker() string {
@@ -3080,7 +3310,7 @@ type EventMinerGrayWatchOpened struct {
 
 func (x *EventMinerGrayWatchOpened) Reset() {
 	*x = EventMinerGrayWatchOpened{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[29]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3092,7 +3322,7 @@ func (x *EventMinerGrayWatchOpened) String() string {
 func (*EventMinerGrayWatchOpened) ProtoMessage() {}
 
 func (x *EventMinerGrayWatchOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[29]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3105,7 +3335,7 @@ func (x *EventMinerGrayWatchOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerGrayWatchOpened.ProtoReflect.Descriptor instead.
 func (*EventMinerGrayWatchOpened) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{29}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *EventMinerGrayWatchOpened) GetWorker() string {
@@ -3148,7 +3378,7 @@ type EventMinerGrayWatchClosed struct {
 
 func (x *EventMinerGrayWatchClosed) Reset() {
 	*x = EventMinerGrayWatchClosed{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[30]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3160,7 +3390,7 @@ func (x *EventMinerGrayWatchClosed) String() string {
 func (*EventMinerGrayWatchClosed) ProtoMessage() {}
 
 func (x *EventMinerGrayWatchClosed) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[30]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3173,7 +3403,7 @@ func (x *EventMinerGrayWatchClosed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerGrayWatchClosed.ProtoReflect.Descriptor instead.
 func (*EventMinerGrayWatchClosed) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{30}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *EventMinerGrayWatchClosed) GetWorker() string {
@@ -3212,7 +3442,7 @@ type EventMinerEscalationOpened struct {
 
 func (x *EventMinerEscalationOpened) Reset() {
 	*x = EventMinerEscalationOpened{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[31]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3224,7 +3454,7 @@ func (x *EventMinerEscalationOpened) String() string {
 func (*EventMinerEscalationOpened) ProtoMessage() {}
 
 func (x *EventMinerEscalationOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[31]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3237,7 +3467,7 @@ func (x *EventMinerEscalationOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerEscalationOpened.ProtoReflect.Descriptor instead.
 func (*EventMinerEscalationOpened) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{31}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *EventMinerEscalationOpened) GetWorker() string {
@@ -3289,7 +3519,7 @@ type EventMinerEscalationProbeNeeded struct {
 
 func (x *EventMinerEscalationProbeNeeded) Reset() {
 	*x = EventMinerEscalationProbeNeeded{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[32]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3301,7 +3531,7 @@ func (x *EventMinerEscalationProbeNeeded) String() string {
 func (*EventMinerEscalationProbeNeeded) ProtoMessage() {}
 
 func (x *EventMinerEscalationProbeNeeded) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[32]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3314,7 +3544,7 @@ func (x *EventMinerEscalationProbeNeeded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerEscalationProbeNeeded.ProtoReflect.Descriptor instead.
 func (*EventMinerEscalationProbeNeeded) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{32}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *EventMinerEscalationProbeNeeded) GetWorker() string {
@@ -3359,7 +3589,7 @@ type EventMinerEscalationSameSessionHardReject struct {
 
 func (x *EventMinerEscalationSameSessionHardReject) Reset() {
 	*x = EventMinerEscalationSameSessionHardReject{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[33]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3371,7 +3601,7 @@ func (x *EventMinerEscalationSameSessionHardReject) String() string {
 func (*EventMinerEscalationSameSessionHardReject) ProtoMessage() {}
 
 func (x *EventMinerEscalationSameSessionHardReject) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[33]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3384,7 +3614,7 @@ func (x *EventMinerEscalationSameSessionHardReject) ProtoReflect() protoreflect.
 
 // Deprecated: Use EventMinerEscalationSameSessionHardReject.ProtoReflect.Descriptor instead.
 func (*EventMinerEscalationSameSessionHardReject) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{33}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EventMinerEscalationSameSessionHardReject) GetWorker() string {
@@ -3428,7 +3658,7 @@ type EventMinerEscalationClosed struct {
 
 func (x *EventMinerEscalationClosed) Reset() {
 	*x = EventMinerEscalationClosed{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[34]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3440,7 +3670,7 @@ func (x *EventMinerEscalationClosed) String() string {
 func (*EventMinerEscalationClosed) ProtoMessage() {}
 
 func (x *EventMinerEscalationClosed) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[34]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3453,7 +3683,7 @@ func (x *EventMinerEscalationClosed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventMinerEscalationClosed.ProtoReflect.Descriptor instead.
 func (*EventMinerEscalationClosed) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{34}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *EventMinerEscalationClosed) GetWorker() string {
@@ -3496,7 +3726,7 @@ type EventSporadicHitRecorded struct {
 
 func (x *EventSporadicHitRecorded) Reset() {
 	*x = EventSporadicHitRecorded{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[35]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3508,7 +3738,7 @@ func (x *EventSporadicHitRecorded) String() string {
 func (*EventSporadicHitRecorded) ProtoMessage() {}
 
 func (x *EventSporadicHitRecorded) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[35]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3521,7 +3751,7 @@ func (x *EventSporadicHitRecorded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventSporadicHitRecorded.ProtoReflect.Descriptor instead.
 func (*EventSporadicHitRecorded) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{35}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *EventSporadicHitRecorded) GetWorker() string {
@@ -3565,7 +3795,7 @@ type EventPendingCheatConfirmed struct {
 
 func (x *EventPendingCheatConfirmed) Reset() {
 	*x = EventPendingCheatConfirmed{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[36]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3577,7 +3807,7 @@ func (x *EventPendingCheatConfirmed) String() string {
 func (*EventPendingCheatConfirmed) ProtoMessage() {}
 
 func (x *EventPendingCheatConfirmed) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[36]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3590,7 +3820,7 @@ func (x *EventPendingCheatConfirmed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPendingCheatConfirmed.ProtoReflect.Descriptor instead.
 func (*EventPendingCheatConfirmed) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{36}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *EventPendingCheatConfirmed) GetEffectId() uint64 {
@@ -3678,7 +3908,7 @@ type EventPendingCheatResolved struct {
 
 func (x *EventPendingCheatResolved) Reset() {
 	*x = EventPendingCheatResolved{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[37]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3690,7 +3920,7 @@ func (x *EventPendingCheatResolved) String() string {
 func (*EventPendingCheatResolved) ProtoMessage() {}
 
 func (x *EventPendingCheatResolved) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[37]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3703,7 +3933,7 @@ func (x *EventPendingCheatResolved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPendingCheatResolved.ProtoReflect.Descriptor instead.
 func (*EventPendingCheatResolved) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{37}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *EventPendingCheatResolved) GetEffectId() uint64 {
@@ -3764,7 +3994,7 @@ type EventPendingCheatExecuted struct {
 
 func (x *EventPendingCheatExecuted) Reset() {
 	*x = EventPendingCheatExecuted{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[38]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3776,7 +4006,7 @@ func (x *EventPendingCheatExecuted) String() string {
 func (*EventPendingCheatExecuted) ProtoMessage() {}
 
 func (x *EventPendingCheatExecuted) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[38]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3789,7 +4019,7 @@ func (x *EventPendingCheatExecuted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPendingCheatExecuted.ProtoReflect.Descriptor instead.
 func (*EventPendingCheatExecuted) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{38}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *EventPendingCheatExecuted) GetEffectId() uint64 {
@@ -3890,7 +4120,7 @@ type EventV1DeadlineItemDeferred struct {
 
 func (x *EventV1DeadlineItemDeferred) Reset() {
 	*x = EventV1DeadlineItemDeferred{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[39]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3902,7 +4132,7 @@ func (x *EventV1DeadlineItemDeferred) String() string {
 func (*EventV1DeadlineItemDeferred) ProtoMessage() {}
 
 func (x *EventV1DeadlineItemDeferred) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[39]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3915,7 +4145,7 @@ func (x *EventV1DeadlineItemDeferred) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventV1DeadlineItemDeferred.ProtoReflect.Descriptor instead.
 func (*EventV1DeadlineItemDeferred) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{39}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *EventV1DeadlineItemDeferred) GetKind() uint32 {
@@ -3959,7 +4189,7 @@ type EventPendingCheatExecutionFailed struct {
 
 func (x *EventPendingCheatExecutionFailed) Reset() {
 	*x = EventPendingCheatExecutionFailed{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[40]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3971,7 +4201,7 @@ func (x *EventPendingCheatExecutionFailed) String() string {
 func (*EventPendingCheatExecutionFailed) ProtoMessage() {}
 
 func (x *EventPendingCheatExecutionFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[40]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3984,7 +4214,7 @@ func (x *EventPendingCheatExecutionFailed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPendingCheatExecutionFailed.ProtoReflect.Descriptor instead.
 func (*EventPendingCheatExecutionFailed) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{40}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *EventPendingCheatExecutionFailed) GetEffectId() uint64 {
@@ -4020,7 +4250,7 @@ type EventV1WorkerJailEnded struct {
 
 func (x *EventV1WorkerJailEnded) Reset() {
 	*x = EventV1WorkerJailEnded{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[41]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4032,7 +4262,7 @@ func (x *EventV1WorkerJailEnded) String() string {
 func (*EventV1WorkerJailEnded) ProtoMessage() {}
 
 func (x *EventV1WorkerJailEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[41]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4045,7 +4275,7 @@ func (x *EventV1WorkerJailEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventV1WorkerJailEnded.ProtoReflect.Descriptor instead.
 func (*EventV1WorkerJailEnded) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{41}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *EventV1WorkerJailEnded) GetWorker() string {
@@ -4077,7 +4307,7 @@ type EventWorkerBatchPublishing struct {
 
 func (x *EventWorkerBatchPublishing) Reset() {
 	*x = EventWorkerBatchPublishing{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[42]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4089,7 +4319,7 @@ func (x *EventWorkerBatchPublishing) String() string {
 func (*EventWorkerBatchPublishing) ProtoMessage() {}
 
 func (x *EventWorkerBatchPublishing) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[42]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4102,7 +4332,7 @@ func (x *EventWorkerBatchPublishing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventWorkerBatchPublishing.ProtoReflect.Descriptor instead.
 func (*EventWorkerBatchPublishing) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{42}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *EventWorkerBatchPublishing) GetOperatorAddress() string {
@@ -4153,7 +4383,7 @@ type EventProbeRootCommitted struct {
 
 func (x *EventProbeRootCommitted) Reset() {
 	*x = EventProbeRootCommitted{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[43]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4165,7 +4395,7 @@ func (x *EventProbeRootCommitted) String() string {
 func (*EventProbeRootCommitted) ProtoMessage() {}
 
 func (x *EventProbeRootCommitted) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[43]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4178,7 +4408,7 @@ func (x *EventProbeRootCommitted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventProbeRootCommitted.ProtoReflect.Descriptor instead.
 func (*EventProbeRootCommitted) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{43}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *EventProbeRootCommitted) GetRootId() uint64 {
@@ -4224,7 +4454,7 @@ type EventProbeTaskRevealed struct {
 
 func (x *EventProbeTaskRevealed) Reset() {
 	*x = EventProbeTaskRevealed{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[44]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4236,7 +4466,7 @@ func (x *EventProbeTaskRevealed) String() string {
 func (*EventProbeTaskRevealed) ProtoMessage() {}
 
 func (x *EventProbeTaskRevealed) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[44]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4249,7 +4479,7 @@ func (x *EventProbeTaskRevealed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventProbeTaskRevealed.ProtoReflect.Descriptor instead.
 func (*EventProbeTaskRevealed) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{44}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *EventProbeTaskRevealed) GetTaskId() []byte {
@@ -4304,7 +4534,7 @@ type EventProbeBatchDeclared struct {
 
 func (x *EventProbeBatchDeclared) Reset() {
 	*x = EventProbeBatchDeclared{}
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[45]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4316,7 +4546,7 @@ func (x *EventProbeBatchDeclared) String() string {
 func (*EventProbeBatchDeclared) ProtoMessage() {}
 
 func (x *EventProbeBatchDeclared) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_v1_consequence_proto_msgTypes[45]
+	mi := &file_task_v1_v1_consequence_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4329,7 +4559,7 @@ func (x *EventProbeBatchDeclared) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventProbeBatchDeclared.ProtoReflect.Descriptor instead.
 func (*EventProbeBatchDeclared) Descriptor() ([]byte, []int) {
-	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{45}
+	return file_task_v1_v1_consequence_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *EventProbeBatchDeclared) GetWorker() string {
@@ -4392,7 +4622,7 @@ var File_task_v1_v1_consequence_proto protoreflect.FileDescriptor
 
 const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\n" +
-	"\x1ctask/v1/v1_consequence.proto\x12\atask.v1\x1a\x16shared/v1/amount.proto\x1a\x16task/v1/v1_audit.proto\x1a\x16task/v1/v1_panel.proto\x1a\x16task/v1/v1_probe.proto\"\xa6\x06\n" +
+	"\x1ctask/v1/v1_consequence.proto\x12\atask.v1\x1a\x16shared/v1/amount.proto\x1a\x16task/v1/v1_audit.proto\x1a\x16task/v1/v1_panel.proto\x1a\x16task/v1/v1_probe.proto\"\xb1\b\n" +
 	"\x11MaterialLockState\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12\x16\n" +
 	"\x06worker\x18\x02 \x01(\tR\x06worker\x12\x1f\n" +
@@ -4417,7 +4647,12 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\vlate_period\x18\x11 \x01(\x04R\n" +
 	"latePeriod\x12,\n" +
 	"\x12late_opened_height\x18\x12 \x01(\x04R\x10lateOpenedHeight\x12%\n" +
-	"\x0eholder_builder\x18\x13 \x01(\tR\rholderBuilder\"\x9e\x04\n" +
+	"\x0eholder_builder\x18\x13 \x01(\tR\rholderBuilder\x12'\n" +
+	"\x0fholder_builders\x18\x14 \x03(\tR\x0eholderBuilders\x12+\n" +
+	"\x11worker_registered\x18\x15 \x01(\bR\x10workerRegistered\x12.\n" +
+	"\x13sources_open_height\x18\x16 \x01(\x04R\x11sourcesOpenHeight\x12V\n" +
+	"\x13sources_open_reason\x18\x17 \x01(\x0e2&.task.v1.V1MaterialSourcesOpenReasonV1R\x11sourcesOpenReason\x12+\n" +
+	"\x11windows_restarted\x18\x18 \x01(\bR\x10windowsRestarted\"\xbe\x04\n" +
 	"\x14MinerEscalationState\x12\x16\n" +
 	"\x06worker\x18\x01 \x01(\tR\x06worker\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\bR\x06active\x12#\n" +
@@ -4434,7 +4669,10 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\rtarget_orders\x18\v \x01(\rR\ftargetOrders\x12!\n" +
 	"\fdrawn_orders\x18\f \x01(\rR\vdrawnOrders\x12'\n" +
 	"\x0fresolved_orders\x18\r \x01(\rR\x0eresolvedOrders\x12\x19\n" +
-	"\bmodel_id\x18\x0e \x01(\fR\amodelId\"\xd1\x01\n" +
+	"\bmodel_id\x18\x0e \x01(\fR\amodelId\x12\x1e\n" +
+	"\n" +
+	"extensions\x18\x0f \x01(\rR\n" +
+	"extensions\"\xd1\x01\n" +
 	"\x12SporadicHitEntryV1\x12\x1f\n" +
 	"\vincident_id\x18\x01 \x01(\x04R\n" +
 	"incidentId\x12$\n" +
@@ -4457,11 +4695,12 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\x06period\x18\x01 \x01(\x04R\x06period\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\x04R\x06height\x12\x18\n" +
 	"\acharged\x18\x03 \x01(\bR\acharged\x12#\n" +
-	"\rprobe_refusal\x18\x04 \x01(\bR\fprobeRefusal\"d\n" +
+	"\rprobe_refusal\x18\x04 \x01(\bR\fprobeRefusal\"\x82\x01\n" +
 	"\x14V1UnsubmittedEntryV1\x12\x1b\n" +
 	"\teffect_id\x18\x01 \x01(\x04R\beffectId\x12\x16\n" +
 	"\x06height\x18\x02 \x01(\x04R\x06height\x12\x17\n" +
-	"\atask_id\x18\x03 \x01(\fR\x06taskId\"\xb3\x01\n" +
+	"\atask_id\x18\x03 \x01(\fR\x06taskId\x12\x1c\n" +
+	"\tuncounted\x18\x04 \x01(\bR\tuncounted\"\xb3\x01\n" +
 	"\x17WorkerV1LateLedgerState\x12\x16\n" +
 	"\x06worker\x18\x01 \x01(\tR\x06worker\x12?\n" +
 	"\flate_periods\x18\x02 \x03(\v2\x1c.task.v1.V1LatePeriodEntryV1R\vlatePeriods\x12?\n" +
@@ -4501,7 +4740,7 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\x12watch_sample_count\x18\x06 \x01(\rR\x10watchSampleCount\x12&\n" +
 	"\x0fwatch_bad_count\x18\a \x01(\rR\rwatchBadCount\x122\n" +
 	"\x15forced_pass_unclaimed\x18\b \x01(\rR\x13forcedPassUnclaimed\x12,\n" +
-	"\x12batch_start_height\x18\t \x01(\x04R\x10batchStartHeight\"\xd8\a\n" +
+	"\x12batch_start_height\x18\t \x01(\x04R\x10batchStartHeight\"\xf7\a\n" +
 	"\x17PendingCheatEffectState\x12\x1b\n" +
 	"\teffect_id\x18\x01 \x01(\x04R\beffectId\x12\x16\n" +
 	"\x06worker\x18\x02 \x01(\tR\x06worker\x12\x19\n" +
@@ -4529,7 +4768,9 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\fbrake_period\x18\x14 \x01(\x04R\vbrakePeriod\x12<\n" +
 	"\x1aconviction_evidence_sha256\x18\x15 \x01(\fR\x18convictionEvidenceSha256\x12%\n" +
 	"\x0ebrake_released\x18\x16 \x01(\bR\rbrakeReleased\x12)\n" +
-	"\x10execution_failed\x18\x17 \x01(\bR\x0fexecutionFailed\"X\n" +
+	"\x10execution_failed\x18\x17 \x01(\bR\x0fexecutionFailed\x12\x1d\n" +
+	"\n" +
+	"keep_batch\x18\x18 \x01(\bR\tkeepBatch\"X\n" +
 	"\x1aV1PenaltySummaryPruneState\x12\x1d\n" +
 	"\n" +
 	"due_height\x18\x01 \x01(\x04R\tdueHeight\x12\x1b\n" +
@@ -4602,7 +4843,7 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\fbatch_prunes\x18\x12 \x03(\v2\x1a.task.v1.V1BatchPruneStateR\vbatchPrunes\x12?\n" +
 	"\x0eminer_v1_gates\x18\x13 \x03(\v2\x19.task.v1.MinerV1GateStateR\fminerV1Gates\x127\n" +
 	"\bv1_panel\x18d \x01(\v2\x1c.task.v1.V1PanelGenesisStateR\av1Panel\x128\n" +
-	"\bv1_probe\x18\xc8\x01 \x01(\v2\x1c.task.v1.V1ProbeGenesisStateR\av1Probe\"\xc0\x01\n" +
+	"\bv1_probe\x18\xc8\x01 \x01(\v2\x1c.task.v1.V1ProbeGenesisStateR\av1Probe\"\x99\x02\n" +
 	"\x15EventV1MaterialLocked\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12\x16\n" +
 	"\x06worker\x18\x02 \x01(\tR\x06worker\x12\x1f\n" +
@@ -4610,7 +4851,14 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"bundleHash\x124\n" +
 	"\x16verify_deadline_height\x18\x04 \x01(\x04R\x14verifyDeadlineHeight\x12\x1f\n" +
 	"\vis_reupload\x18\x05 \x01(\bR\n" +
-	"isReupload\"\xc2\x01\n" +
+	"isReupload\x12%\n" +
+	"\x0eholder_builder\x18\x06 \x01(\tR\rholderBuilder\x120\n" +
+	"\x14registered_by_worker\x18\a \x01(\bR\x12registeredByWorker\"\xbc\x01\n" +
+	"\x1cEventV1MaterialSourcesOpened\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12\x16\n" +
+	"\x06worker\x18\x02 \x01(\tR\x06worker\x12>\n" +
+	"\x06reason\x18\x03 \x01(\x0e2&.task.v1.V1MaterialSourcesOpenReasonV1R\x06reason\x12+\n" +
+	"\x11windows_restarted\x18\x04 \x01(\bR\x10windowsRestarted\"\xc2\x01\n" +
 	"\x1cEventV1MaterialWindowExpired\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12\x16\n" +
 	"\x06worker\x18\x02 \x01(\tR\x06worker\x12?\n" +
@@ -4785,7 +5033,13 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"&V1_MATERIAL_PHASE_V1_AWAITING_REUPLOAD\x10\x02\x12&\n" +
 	"\"V1_MATERIAL_PHASE_V1_AWAITING_LATE\x10\x03\x12\x1f\n" +
 	"\x1bV1_MATERIAL_PHASE_V1_LOCKED\x10\x04\x12\x1f\n" +
-	"\x1bV1_MATERIAL_PHASE_V1_CLOSED\x10\x05B7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
+	"\x1bV1_MATERIAL_PHASE_V1_CLOSED\x10\x05*\xad\x02\n" +
+	"\x1dV1MaterialSourcesOpenReasonV1\x122\n" +
+	".V1_MATERIAL_SOURCES_OPEN_REASON_V1_UNSPECIFIED\x10\x00\x120\n" +
+	",V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_HOLDER\x10\x01\x129\n" +
+	"5V1_MATERIAL_SOURCES_OPEN_REASON_V1_HOLDER_UNAVAILABLE\x10\x02\x122\n" +
+	".V1_MATERIAL_SOURCES_OPEN_REASON_V1_NO_PROGRESS\x10\x03\x127\n" +
+	"3V1_MATERIAL_SOURCES_OPEN_REASON_V1_REFERENCE_REPORT\x10\x04B7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
 
 var (
 	file_task_v1_v1_consequence_proto_rawDescOnce sync.Once
@@ -4799,8 +5053,8 @@ func file_task_v1_v1_consequence_proto_rawDescGZIP() []byte {
 	return file_task_v1_v1_consequence_proto_rawDescData
 }
 
-var file_task_v1_v1_consequence_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_task_v1_v1_consequence_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_task_v1_v1_consequence_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_task_v1_v1_consequence_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
 var file_task_v1_v1_consequence_proto_goTypes = []any{
 	(ProbeKindV1)(0),                                  // 0: task.v1.ProbeKindV1
 	(MaterialDisputeOutcomeV1)(0),                     // 1: task.v1.MaterialDisputeOutcomeV1
@@ -4808,112 +5062,116 @@ var file_task_v1_v1_consequence_proto_goTypes = []any{
 	(PendingCheatEffectKindV1)(0),                     // 3: task.v1.PendingCheatEffectKindV1
 	(EscalationPhaseV1)(0),                            // 4: task.v1.EscalationPhaseV1
 	(V1MaterialPhaseV1)(0),                            // 5: task.v1.V1MaterialPhaseV1
-	(*MaterialLockState)(nil),                         // 6: task.v1.MaterialLockState
-	(*MinerEscalationState)(nil),                      // 7: task.v1.MinerEscalationState
-	(*SporadicHitEntryV1)(nil),                        // 8: task.v1.SporadicHitEntryV1
-	(*MinerSporadicHitState)(nil),                     // 9: task.v1.MinerSporadicHitState
-	(*CheatHistoryEntryV1)(nil),                       // 10: task.v1.CheatHistoryEntryV1
-	(*MinerCheatHistoryState)(nil),                    // 11: task.v1.MinerCheatHistoryState
-	(*V1LatePeriodEntryV1)(nil),                       // 12: task.v1.V1LatePeriodEntryV1
-	(*V1UnsubmittedEntryV1)(nil),                      // 13: task.v1.V1UnsubmittedEntryV1
-	(*WorkerV1LateLedgerState)(nil),                   // 14: task.v1.WorkerV1LateLedgerState
-	(*MinerModelGrayWindowState)(nil),                 // 15: task.v1.MinerModelGrayWindowState
-	(*MinerGrayReviewState)(nil),                      // 16: task.v1.MinerGrayReviewState
-	(*MinerGrayWatchState)(nil),                       // 17: task.v1.MinerGrayWatchState
-	(*PendingCheatEffectState)(nil),                   // 18: task.v1.PendingCheatEffectState
-	(*V1PenaltySummaryPruneState)(nil),                // 19: task.v1.V1PenaltySummaryPruneState
-	(*V1DeadlineRetryState)(nil),                      // 20: task.v1.V1DeadlineRetryState
-	(*MinerV1GateState)(nil),                          // 21: task.v1.MinerV1GateState
-	(*V1BatchPruneState)(nil),                         // 22: task.v1.V1BatchPruneState
-	(*WorkerPeriodAuditSubsidyState)(nil),             // 23: task.v1.WorkerPeriodAuditSubsidyState
-	(*ProbeBatchRootState)(nil),                       // 24: task.v1.ProbeBatchRootState
-	(*ProbeUsedSaltState)(nil),                        // 25: task.v1.ProbeUsedSaltState
-	(*MinerV1JailState)(nil),                          // 26: task.v1.MinerV1JailState
-	(*V1ConsequenceSeqState)(nil),                     // 27: task.v1.V1ConsequenceSeqState
-	(*V1MaterialDisputeCountState)(nil),               // 28: task.v1.V1MaterialDisputeCountState
-	(*V1ConsequenceGenesisState)(nil),                 // 29: task.v1.V1ConsequenceGenesisState
-	(*EventV1MaterialLocked)(nil),                     // 30: task.v1.EventV1MaterialLocked
-	(*EventV1MaterialWindowExpired)(nil),              // 31: task.v1.EventV1MaterialWindowExpired
-	(*EventV1MaterialDisputeResolved)(nil),            // 32: task.v1.EventV1MaterialDisputeResolved
-	(*EventV1LateSubmissionCharged)(nil),              // 33: task.v1.EventV1LateSubmissionCharged
-	(*EventMinerGrayReviewOpened)(nil),                // 34: task.v1.EventMinerGrayReviewOpened
-	(*EventMinerGrayWatchOpened)(nil),                 // 35: task.v1.EventMinerGrayWatchOpened
-	(*EventMinerGrayWatchClosed)(nil),                 // 36: task.v1.EventMinerGrayWatchClosed
-	(*EventMinerEscalationOpened)(nil),                // 37: task.v1.EventMinerEscalationOpened
-	(*EventMinerEscalationProbeNeeded)(nil),           // 38: task.v1.EventMinerEscalationProbeNeeded
-	(*EventMinerEscalationSameSessionHardReject)(nil), // 39: task.v1.EventMinerEscalationSameSessionHardReject
-	(*EventMinerEscalationClosed)(nil),                // 40: task.v1.EventMinerEscalationClosed
-	(*EventSporadicHitRecorded)(nil),                  // 41: task.v1.EventSporadicHitRecorded
-	(*EventPendingCheatConfirmed)(nil),                // 42: task.v1.EventPendingCheatConfirmed
-	(*EventPendingCheatResolved)(nil),                 // 43: task.v1.EventPendingCheatResolved
-	(*EventPendingCheatExecuted)(nil),                 // 44: task.v1.EventPendingCheatExecuted
-	(*EventV1DeadlineItemDeferred)(nil),               // 45: task.v1.EventV1DeadlineItemDeferred
-	(*EventPendingCheatExecutionFailed)(nil),          // 46: task.v1.EventPendingCheatExecutionFailed
-	(*EventV1WorkerJailEnded)(nil),                    // 47: task.v1.EventV1WorkerJailEnded
-	(*EventWorkerBatchPublishing)(nil),                // 48: task.v1.EventWorkerBatchPublishing
-	(*EventProbeRootCommitted)(nil),                   // 49: task.v1.EventProbeRootCommitted
-	(*EventProbeTaskRevealed)(nil),                    // 50: task.v1.EventProbeTaskRevealed
-	(*EventProbeBatchDeclared)(nil),                   // 51: task.v1.EventProbeBatchDeclared
-	(*v1.Amount)(nil),                                 // 52: shared.v1.Amount
-	(*V1PanelGenesisState)(nil),                       // 53: task.v1.V1PanelGenesisState
-	(*V1ProbeGenesisState)(nil),                       // 54: task.v1.V1ProbeGenesisState
-	(AuditConclusionV1)(0),                            // 55: task.v1.AuditConclusionV1
+	(V1MaterialSourcesOpenReasonV1)(0),                // 6: task.v1.V1MaterialSourcesOpenReasonV1
+	(*MaterialLockState)(nil),                         // 7: task.v1.MaterialLockState
+	(*MinerEscalationState)(nil),                      // 8: task.v1.MinerEscalationState
+	(*SporadicHitEntryV1)(nil),                        // 9: task.v1.SporadicHitEntryV1
+	(*MinerSporadicHitState)(nil),                     // 10: task.v1.MinerSporadicHitState
+	(*CheatHistoryEntryV1)(nil),                       // 11: task.v1.CheatHistoryEntryV1
+	(*MinerCheatHistoryState)(nil),                    // 12: task.v1.MinerCheatHistoryState
+	(*V1LatePeriodEntryV1)(nil),                       // 13: task.v1.V1LatePeriodEntryV1
+	(*V1UnsubmittedEntryV1)(nil),                      // 14: task.v1.V1UnsubmittedEntryV1
+	(*WorkerV1LateLedgerState)(nil),                   // 15: task.v1.WorkerV1LateLedgerState
+	(*MinerModelGrayWindowState)(nil),                 // 16: task.v1.MinerModelGrayWindowState
+	(*MinerGrayReviewState)(nil),                      // 17: task.v1.MinerGrayReviewState
+	(*MinerGrayWatchState)(nil),                       // 18: task.v1.MinerGrayWatchState
+	(*PendingCheatEffectState)(nil),                   // 19: task.v1.PendingCheatEffectState
+	(*V1PenaltySummaryPruneState)(nil),                // 20: task.v1.V1PenaltySummaryPruneState
+	(*V1DeadlineRetryState)(nil),                      // 21: task.v1.V1DeadlineRetryState
+	(*MinerV1GateState)(nil),                          // 22: task.v1.MinerV1GateState
+	(*V1BatchPruneState)(nil),                         // 23: task.v1.V1BatchPruneState
+	(*WorkerPeriodAuditSubsidyState)(nil),             // 24: task.v1.WorkerPeriodAuditSubsidyState
+	(*ProbeBatchRootState)(nil),                       // 25: task.v1.ProbeBatchRootState
+	(*ProbeUsedSaltState)(nil),                        // 26: task.v1.ProbeUsedSaltState
+	(*MinerV1JailState)(nil),                          // 27: task.v1.MinerV1JailState
+	(*V1ConsequenceSeqState)(nil),                     // 28: task.v1.V1ConsequenceSeqState
+	(*V1MaterialDisputeCountState)(nil),               // 29: task.v1.V1MaterialDisputeCountState
+	(*V1ConsequenceGenesisState)(nil),                 // 30: task.v1.V1ConsequenceGenesisState
+	(*EventV1MaterialLocked)(nil),                     // 31: task.v1.EventV1MaterialLocked
+	(*EventV1MaterialSourcesOpened)(nil),              // 32: task.v1.EventV1MaterialSourcesOpened
+	(*EventV1MaterialWindowExpired)(nil),              // 33: task.v1.EventV1MaterialWindowExpired
+	(*EventV1MaterialDisputeResolved)(nil),            // 34: task.v1.EventV1MaterialDisputeResolved
+	(*EventV1LateSubmissionCharged)(nil),              // 35: task.v1.EventV1LateSubmissionCharged
+	(*EventMinerGrayReviewOpened)(nil),                // 36: task.v1.EventMinerGrayReviewOpened
+	(*EventMinerGrayWatchOpened)(nil),                 // 37: task.v1.EventMinerGrayWatchOpened
+	(*EventMinerGrayWatchClosed)(nil),                 // 38: task.v1.EventMinerGrayWatchClosed
+	(*EventMinerEscalationOpened)(nil),                // 39: task.v1.EventMinerEscalationOpened
+	(*EventMinerEscalationProbeNeeded)(nil),           // 40: task.v1.EventMinerEscalationProbeNeeded
+	(*EventMinerEscalationSameSessionHardReject)(nil), // 41: task.v1.EventMinerEscalationSameSessionHardReject
+	(*EventMinerEscalationClosed)(nil),                // 42: task.v1.EventMinerEscalationClosed
+	(*EventSporadicHitRecorded)(nil),                  // 43: task.v1.EventSporadicHitRecorded
+	(*EventPendingCheatConfirmed)(nil),                // 44: task.v1.EventPendingCheatConfirmed
+	(*EventPendingCheatResolved)(nil),                 // 45: task.v1.EventPendingCheatResolved
+	(*EventPendingCheatExecuted)(nil),                 // 46: task.v1.EventPendingCheatExecuted
+	(*EventV1DeadlineItemDeferred)(nil),               // 47: task.v1.EventV1DeadlineItemDeferred
+	(*EventPendingCheatExecutionFailed)(nil),          // 48: task.v1.EventPendingCheatExecutionFailed
+	(*EventV1WorkerJailEnded)(nil),                    // 49: task.v1.EventV1WorkerJailEnded
+	(*EventWorkerBatchPublishing)(nil),                // 50: task.v1.EventWorkerBatchPublishing
+	(*EventProbeRootCommitted)(nil),                   // 51: task.v1.EventProbeRootCommitted
+	(*EventProbeTaskRevealed)(nil),                    // 52: task.v1.EventProbeTaskRevealed
+	(*EventProbeBatchDeclared)(nil),                   // 53: task.v1.EventProbeBatchDeclared
+	(*v1.Amount)(nil),                                 // 54: shared.v1.Amount
+	(*V1PanelGenesisState)(nil),                       // 55: task.v1.V1PanelGenesisState
+	(*V1ProbeGenesisState)(nil),                       // 56: task.v1.V1ProbeGenesisState
+	(AuditConclusionV1)(0),                            // 57: task.v1.AuditConclusionV1
 }
 var file_task_v1_v1_consequence_proto_depIdxs = []int32{
 	5,  // 0: task.v1.MaterialLockState.phase:type_name -> task.v1.V1MaterialPhaseV1
-	4,  // 1: task.v1.MinerEscalationState.phase:type_name -> task.v1.EscalationPhaseV1
-	8,  // 2: task.v1.MinerSporadicHitState.hits:type_name -> task.v1.SporadicHitEntryV1
-	10, // 3: task.v1.MinerCheatHistoryState.entries:type_name -> task.v1.CheatHistoryEntryV1
-	12, // 4: task.v1.WorkerV1LateLedgerState.late_periods:type_name -> task.v1.V1LatePeriodEntryV1
-	13, // 5: task.v1.WorkerV1LateLedgerState.unsubmitted:type_name -> task.v1.V1UnsubmittedEntryV1
-	52, // 6: task.v1.PendingCheatEffectState.unpaid_routing_fee:type_name -> shared.v1.Amount
-	52, // 7: task.v1.PendingCheatEffectState.unpaid_gas_reimbursements:type_name -> shared.v1.Amount
-	3,  // 8: task.v1.PendingCheatEffectState.effect_kind:type_name -> task.v1.PendingCheatEffectKindV1
-	52, // 9: task.v1.WorkerPeriodAuditSubsidyState.pool_subsidy_paid:type_name -> shared.v1.Amount
-	52, // 10: task.v1.WorkerPeriodAuditSubsidyState.pool_subsidy_reimbursed:type_name -> shared.v1.Amount
-	27, // 11: task.v1.V1ConsequenceGenesisState.seq:type_name -> task.v1.V1ConsequenceSeqState
-	6,  // 12: task.v1.V1ConsequenceGenesisState.material_locks:type_name -> task.v1.MaterialLockState
-	18, // 13: task.v1.V1ConsequenceGenesisState.pending_cheat_effects:type_name -> task.v1.PendingCheatEffectState
-	7,  // 14: task.v1.V1ConsequenceGenesisState.miner_escalations:type_name -> task.v1.MinerEscalationState
-	9,  // 15: task.v1.V1ConsequenceGenesisState.miner_sporadic_hits:type_name -> task.v1.MinerSporadicHitState
-	11, // 16: task.v1.V1ConsequenceGenesisState.miner_cheat_histories:type_name -> task.v1.MinerCheatHistoryState
-	14, // 17: task.v1.V1ConsequenceGenesisState.worker_v1_late_ledgers:type_name -> task.v1.WorkerV1LateLedgerState
-	15, // 18: task.v1.V1ConsequenceGenesisState.miner_model_gray_windows:type_name -> task.v1.MinerModelGrayWindowState
-	16, // 19: task.v1.V1ConsequenceGenesisState.miner_gray_reviews:type_name -> task.v1.MinerGrayReviewState
-	17, // 20: task.v1.V1ConsequenceGenesisState.miner_gray_watches:type_name -> task.v1.MinerGrayWatchState
-	24, // 21: task.v1.V1ConsequenceGenesisState.probe_batch_roots:type_name -> task.v1.ProbeBatchRootState
-	25, // 22: task.v1.V1ConsequenceGenesisState.probe_used_salts:type_name -> task.v1.ProbeUsedSaltState
-	23, // 23: task.v1.V1ConsequenceGenesisState.worker_period_audit_subsidies:type_name -> task.v1.WorkerPeriodAuditSubsidyState
-	26, // 24: task.v1.V1ConsequenceGenesisState.miner_v1_jails:type_name -> task.v1.MinerV1JailState
-	28, // 25: task.v1.V1ConsequenceGenesisState.material_dispute_counts:type_name -> task.v1.V1MaterialDisputeCountState
-	19, // 26: task.v1.V1ConsequenceGenesisState.penalty_summary_prunes:type_name -> task.v1.V1PenaltySummaryPruneState
-	20, // 27: task.v1.V1ConsequenceGenesisState.deadline_retries:type_name -> task.v1.V1DeadlineRetryState
-	22, // 28: task.v1.V1ConsequenceGenesisState.batch_prunes:type_name -> task.v1.V1BatchPruneState
-	21, // 29: task.v1.V1ConsequenceGenesisState.miner_v1_gates:type_name -> task.v1.MinerV1GateState
-	53, // 30: task.v1.V1ConsequenceGenesisState.v1_panel:type_name -> task.v1.V1PanelGenesisState
-	54, // 31: task.v1.V1ConsequenceGenesisState.v1_probe:type_name -> task.v1.V1ProbeGenesisState
-	5,  // 32: task.v1.EventV1MaterialWindowExpired.expired_phase:type_name -> task.v1.V1MaterialPhaseV1
-	1,  // 33: task.v1.EventV1MaterialDisputeResolved.outcome:type_name -> task.v1.MaterialDisputeOutcomeV1
-	52, // 34: task.v1.EventV1LateSubmissionCharged.slashed:type_name -> shared.v1.Amount
-	3,  // 35: task.v1.EventPendingCheatConfirmed.effect_kind:type_name -> task.v1.PendingCheatEffectKindV1
-	2,  // 36: task.v1.EventPendingCheatResolved.action:type_name -> task.v1.PendingCheatResolutionActionV1
-	52, // 37: task.v1.EventPendingCheatExecuted.slash_base:type_name -> shared.v1.Amount
-	52, // 38: task.v1.EventPendingCheatExecuted.slash_requested:type_name -> shared.v1.Amount
-	52, // 39: task.v1.EventPendingCheatExecuted.slash_applied:type_name -> shared.v1.Amount
-	52, // 40: task.v1.EventPendingCheatExecuted.batch_forfeited:type_name -> shared.v1.Amount
-	52, // 41: task.v1.EventPendingCheatExecuted.batch_clawed_back:type_name -> shared.v1.Amount
-	52, // 42: task.v1.EventPendingCheatExecuted.paid_to_routing_and_gas:type_name -> shared.v1.Amount
-	52, // 43: task.v1.EventPendingCheatExecuted.paid_to_audit_pool:type_name -> shared.v1.Amount
-	52, // 44: task.v1.EventPendingCheatExecuted.paid_to_security_fund:type_name -> shared.v1.Amount
-	52, // 45: task.v1.EventWorkerBatchPublishing.worker_due:type_name -> shared.v1.Amount
-	0,  // 46: task.v1.EventProbeTaskRevealed.probe_kind:type_name -> task.v1.ProbeKindV1
-	55, // 47: task.v1.EventProbeTaskRevealed.conclusion:type_name -> task.v1.AuditConclusionV1
-	0,  // 48: task.v1.EventProbeBatchDeclared.probe_kind:type_name -> task.v1.ProbeKindV1
-	49, // [49:49] is the sub-list for method output_type
-	49, // [49:49] is the sub-list for method input_type
-	49, // [49:49] is the sub-list for extension type_name
-	49, // [49:49] is the sub-list for extension extendee
-	0,  // [0:49] is the sub-list for field type_name
+	6,  // 1: task.v1.MaterialLockState.sources_open_reason:type_name -> task.v1.V1MaterialSourcesOpenReasonV1
+	4,  // 2: task.v1.MinerEscalationState.phase:type_name -> task.v1.EscalationPhaseV1
+	9,  // 3: task.v1.MinerSporadicHitState.hits:type_name -> task.v1.SporadicHitEntryV1
+	11, // 4: task.v1.MinerCheatHistoryState.entries:type_name -> task.v1.CheatHistoryEntryV1
+	13, // 5: task.v1.WorkerV1LateLedgerState.late_periods:type_name -> task.v1.V1LatePeriodEntryV1
+	14, // 6: task.v1.WorkerV1LateLedgerState.unsubmitted:type_name -> task.v1.V1UnsubmittedEntryV1
+	54, // 7: task.v1.PendingCheatEffectState.unpaid_routing_fee:type_name -> shared.v1.Amount
+	54, // 8: task.v1.PendingCheatEffectState.unpaid_gas_reimbursements:type_name -> shared.v1.Amount
+	3,  // 9: task.v1.PendingCheatEffectState.effect_kind:type_name -> task.v1.PendingCheatEffectKindV1
+	54, // 10: task.v1.WorkerPeriodAuditSubsidyState.pool_subsidy_paid:type_name -> shared.v1.Amount
+	54, // 11: task.v1.WorkerPeriodAuditSubsidyState.pool_subsidy_reimbursed:type_name -> shared.v1.Amount
+	28, // 12: task.v1.V1ConsequenceGenesisState.seq:type_name -> task.v1.V1ConsequenceSeqState
+	7,  // 13: task.v1.V1ConsequenceGenesisState.material_locks:type_name -> task.v1.MaterialLockState
+	19, // 14: task.v1.V1ConsequenceGenesisState.pending_cheat_effects:type_name -> task.v1.PendingCheatEffectState
+	8,  // 15: task.v1.V1ConsequenceGenesisState.miner_escalations:type_name -> task.v1.MinerEscalationState
+	10, // 16: task.v1.V1ConsequenceGenesisState.miner_sporadic_hits:type_name -> task.v1.MinerSporadicHitState
+	12, // 17: task.v1.V1ConsequenceGenesisState.miner_cheat_histories:type_name -> task.v1.MinerCheatHistoryState
+	15, // 18: task.v1.V1ConsequenceGenesisState.worker_v1_late_ledgers:type_name -> task.v1.WorkerV1LateLedgerState
+	16, // 19: task.v1.V1ConsequenceGenesisState.miner_model_gray_windows:type_name -> task.v1.MinerModelGrayWindowState
+	17, // 20: task.v1.V1ConsequenceGenesisState.miner_gray_reviews:type_name -> task.v1.MinerGrayReviewState
+	18, // 21: task.v1.V1ConsequenceGenesisState.miner_gray_watches:type_name -> task.v1.MinerGrayWatchState
+	25, // 22: task.v1.V1ConsequenceGenesisState.probe_batch_roots:type_name -> task.v1.ProbeBatchRootState
+	26, // 23: task.v1.V1ConsequenceGenesisState.probe_used_salts:type_name -> task.v1.ProbeUsedSaltState
+	24, // 24: task.v1.V1ConsequenceGenesisState.worker_period_audit_subsidies:type_name -> task.v1.WorkerPeriodAuditSubsidyState
+	27, // 25: task.v1.V1ConsequenceGenesisState.miner_v1_jails:type_name -> task.v1.MinerV1JailState
+	29, // 26: task.v1.V1ConsequenceGenesisState.material_dispute_counts:type_name -> task.v1.V1MaterialDisputeCountState
+	20, // 27: task.v1.V1ConsequenceGenesisState.penalty_summary_prunes:type_name -> task.v1.V1PenaltySummaryPruneState
+	21, // 28: task.v1.V1ConsequenceGenesisState.deadline_retries:type_name -> task.v1.V1DeadlineRetryState
+	23, // 29: task.v1.V1ConsequenceGenesisState.batch_prunes:type_name -> task.v1.V1BatchPruneState
+	22, // 30: task.v1.V1ConsequenceGenesisState.miner_v1_gates:type_name -> task.v1.MinerV1GateState
+	55, // 31: task.v1.V1ConsequenceGenesisState.v1_panel:type_name -> task.v1.V1PanelGenesisState
+	56, // 32: task.v1.V1ConsequenceGenesisState.v1_probe:type_name -> task.v1.V1ProbeGenesisState
+	6,  // 33: task.v1.EventV1MaterialSourcesOpened.reason:type_name -> task.v1.V1MaterialSourcesOpenReasonV1
+	5,  // 34: task.v1.EventV1MaterialWindowExpired.expired_phase:type_name -> task.v1.V1MaterialPhaseV1
+	1,  // 35: task.v1.EventV1MaterialDisputeResolved.outcome:type_name -> task.v1.MaterialDisputeOutcomeV1
+	54, // 36: task.v1.EventV1LateSubmissionCharged.slashed:type_name -> shared.v1.Amount
+	3,  // 37: task.v1.EventPendingCheatConfirmed.effect_kind:type_name -> task.v1.PendingCheatEffectKindV1
+	2,  // 38: task.v1.EventPendingCheatResolved.action:type_name -> task.v1.PendingCheatResolutionActionV1
+	54, // 39: task.v1.EventPendingCheatExecuted.slash_base:type_name -> shared.v1.Amount
+	54, // 40: task.v1.EventPendingCheatExecuted.slash_requested:type_name -> shared.v1.Amount
+	54, // 41: task.v1.EventPendingCheatExecuted.slash_applied:type_name -> shared.v1.Amount
+	54, // 42: task.v1.EventPendingCheatExecuted.batch_forfeited:type_name -> shared.v1.Amount
+	54, // 43: task.v1.EventPendingCheatExecuted.batch_clawed_back:type_name -> shared.v1.Amount
+	54, // 44: task.v1.EventPendingCheatExecuted.paid_to_routing_and_gas:type_name -> shared.v1.Amount
+	54, // 45: task.v1.EventPendingCheatExecuted.paid_to_audit_pool:type_name -> shared.v1.Amount
+	54, // 46: task.v1.EventPendingCheatExecuted.paid_to_security_fund:type_name -> shared.v1.Amount
+	54, // 47: task.v1.EventWorkerBatchPublishing.worker_due:type_name -> shared.v1.Amount
+	0,  // 48: task.v1.EventProbeTaskRevealed.probe_kind:type_name -> task.v1.ProbeKindV1
+	57, // 49: task.v1.EventProbeTaskRevealed.conclusion:type_name -> task.v1.AuditConclusionV1
+	0,  // 50: task.v1.EventProbeBatchDeclared.probe_kind:type_name -> task.v1.ProbeKindV1
+	51, // [51:51] is the sub-list for method output_type
+	51, // [51:51] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_task_v1_v1_consequence_proto_init() }
@@ -4929,8 +5187,8 @@ func file_task_v1_v1_consequence_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_task_v1_v1_consequence_proto_rawDesc), len(file_task_v1_v1_consequence_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   46,
+			NumEnums:      7,
+			NumMessages:   47,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

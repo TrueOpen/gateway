@@ -147,6 +147,17 @@ audit_material:
   not copied yet` (warn, with the reason per source), `audit key not handed out`
   (warn).
 
+## Material committed by the Worker (`material_lock_rule` 1)
+
+- The Worker sends its signed commitment (`SubmitMaterialCommitment`) before it
+  confirms the upload. The attestation carries it; the chain refuses a receipt
+  without one. A gateway that does not know the call cannot lock material on
+  such a chain: upgrade it before governance sets the rule.
+- Every Task Builder with a copy attests and is listed as a holder. Any holder
+  may rule, on availability only: "cannot serve it" lets the Verifiers fetch
+  the bundle from the Worker at once. The content is judged by the Verifiers.
+- Under rule 0 nothing changes and the new fields are not sent.
+
 ## How a report is ruled
 
 - A report is ruled a false report (the Verifier is charged a miss) only when

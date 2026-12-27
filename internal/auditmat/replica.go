@@ -522,7 +522,10 @@ func (s *Service) keepReplica(ctx context.Context, taskID []byte, view *taskv1.V
 		return err
 	}
 	s.holdKey(keyID(th, bundleHex), key)
-	return s.store.PutRecord(rec)
+	if err := s.store.PutRecord(rec); err != nil {
+		return err
+	}
+	return s.attestCopy(rec, lock)
 }
 
 // dropUnrecordedReplica deletes a copy that was stored but never recorded.

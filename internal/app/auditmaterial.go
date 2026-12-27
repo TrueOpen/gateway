@@ -133,7 +133,8 @@ func newC4Modules(d c4Deps) (c4Wiring, error) {
 		// the query as the fallback; app/v1_material.go feeds it the events.
 		panel := auditmat.NewEventPanel(chain, 0, nil)
 		svc = auditmat.New(auditmat.Config{ChainID: d.cfg.Chain.ChainID, BuilderOperator: d.operator, AddressPrefix: d.cfg.Identity.Bech32Prefix,
-			MaxBundleBytes: ac.MaxBundleBytes, ConfirmMemoryBytes: ac.ConfirmMemoryBytes, KeyMirror: mirror}, chain,
+			MaxBundleBytes: ac.MaxBundleBytes, ConfirmMemoryBytes: ac.ConfirmMemoryBytes, KeyMirror: mirror,
+			MaterialLockRule: chain.materialLockRule}, chain,
 			c4Keys{resolver: d.keys, prefix: d.cfg.Identity.Bech32Prefix}, d.ring, fetcher, panel, store, dcs, nil, d.log)
 		w.material = &c4Material{svc: svc, chain: chain, tx: tx, panel: panel}
 		path, handler := nexusv1connect.NewAuditMaterialServiceHandler(svc, connect.WithReadMaxBytes(c4MaterialReadMaxBytes))
@@ -370,6 +371,14 @@ func (c *c4Chain) OutageExtensionMaxBlocks(ctx context.Context) (uint64, error) 
 		return 0, err
 	}
 	return v.GetOutageExtensionMaxBlocks(), nil
+}
+
+func (c *c4Chain) materialLockRule(ctx context.Context) uint32 {
+	v, err := c.params(ctx)
+	if err != nil {
+		return 0
+	}
+	return v.GetMaterialLockRule()
 }
 
 func (c *c4Chain) lifecycleCap(ctx context.Context) uint64 {

@@ -24,7 +24,10 @@ const (
 	OutboxBatchMax    = 256
 	OutboxPeriod      = 200 * time.Millisecond
 	OutboxResendAfter = 10 // blocks without a lock on chain before a resend
-	CleanupPerPass    = 64
+	// OutboxNoCommitmentResend replaces it for a receipt the Worker has not
+	// committed to, which only a task of material_lock_rule 0 accepts.
+	OutboxNoCommitmentResend = 300
+	CleanupPerPass           = 64
 	// DefaultLifecycleCap is max_audit_lifecycle_blocks' recommended value,
 	// used when the chain parameter cannot be read.
 	DefaultLifecycleCap = 195000
@@ -48,6 +51,8 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Chains without the rule do not know the commitment fields.
+	byWorker := s.cfg.MaterialLockRule != nil && s.cfg.MaterialLockRule(ctx) == MaterialLockRuleWorker
 	msg := &taskv1.MsgBatchAttestMaterialReceipts{SubmitterAddress: tx.Address()}
 	var sent []OutboxEntry
 	for _, e := range entries {
@@ -63,7 +68,7 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 		if err != nil {
 			continue
 		}
-		if drop, why := outboxDrop(view, e); drop {
+		if drop, why := outboxDrop(view, e, s.cfg.BuilderOperator); drop {
 			if why != "" {
 				s.log.Warn("audit receipt dropped from the outbox: the chain refuses it", "task", e.TaskID, "reason", why)
 			}
@@ -72,15 +77,26 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 			}
 			continue
 		}
-		if e.LastSentHeight != 0 && head < e.LastSentHeight+OutboxResendAfter {
-			continue
-		}
 		hash, _ := hex.DecodeString(e.BundleHash)
 		fp, _ := hex.DecodeString(e.KeyFingerprint)
-		msg.Items = append(msg.Items, &taskv1.MaterialReceiptAttestationV1{
+		item := &taskv1.MaterialReceiptAttestationV1{
 			TaskId: id, MaterialBundleHash: hash, MaterialSizeBytes: e.SizeBytes, LockedAtHeight: e.LockedAtHeight,
 			IsReupload: e.IsReupload, AuditKeyFingerprint: fp,
-		})
+		}
+		wait := uint64(OutboxResendAfter)
+		if byWorker {
+			attached, err := s.attachCommitment(item, e)
+			if err != nil {
+				return 0, err
+			}
+			if !attached {
+				wait = OutboxNoCommitmentResend
+			}
+		}
+		if e.LastSentHeight != 0 && head < e.LastSentHeight+wait {
+			continue
+		}
+		msg.Items = append(msg.Items, item)
 		sent = append(sent, e)
 		if len(msg.Items) >= OutboxBatchMax {
 			break
@@ -105,7 +121,7 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 // the phase rules the chain applies to MsgBatchAttestMaterialReceipts
 // (node v1LockMaterial). why is empty when the entry is simply done (locked
 // with this bundle, or the audit concluded).
-func outboxDrop(view *taskv1.V1AuditMaterialViewV1, e OutboxEntry) (bool, string) {
+func outboxDrop(view *taskv1.V1AuditMaterialViewV1, e OutboxEntry, self string) (bool, string) {
 	if !view.GetAuditKnown() || !view.GetSampled() || view.GetConclusion() != taskv1.AuditConclusionV1_AUDIT_CONCLUSION_V1_UNSPECIFIED {
 		return true, ""
 	}
@@ -120,7 +136,8 @@ func outboxDrop(view *taskv1.V1AuditMaterialViewV1, e OutboxEntry) (bool, string
 		return true, ""
 	case taskv1.V1MaterialPhaseV1_V1_MATERIAL_PHASE_V1_LOCKED:
 		if same {
-			return true, ""
+			// Under material_lock_rule 1 every holder attests.
+			return !lockedByWorker(lock) || HoldsLock(lock, self), ""
 		}
 		return true, "the chain locked another bundle"
 	}
@@ -223,6 +240,7 @@ func (s *Service) Cleanup(ctx context.Context, lifecycleCap uint64) (int, error)
 		done++
 	}
 	s.sweepTickets(ctx, head, lifecycleCap)
+	s.sweepCommitments(ctx, head, lifecycleCap)
 	return done, nil
 }
 

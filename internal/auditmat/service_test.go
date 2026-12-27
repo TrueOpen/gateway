@@ -462,7 +462,7 @@ func TestOutboxDropsWhatTheChainRefuses(t *testing.T) {
 		{"re-upload after the request", reupload, entry(b, true, 501), false},
 	}
 	for _, c := range cases {
-		if got, _ := outboxDrop(c.view, c.e); got != c.drop {
+		if got, _ := outboxDrop(c.view, c.e, "me"); got != c.drop {
 			t.Fatalf("%s: drop %v", c.name, got)
 		}
 	}

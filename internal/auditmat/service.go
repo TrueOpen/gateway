@@ -118,6 +118,8 @@ type Config struct {
 	// ConfirmMemoryBytes bounds the memory of the confirmations in progress
 	// (C4 code audit round 3 R3): each holds about three times its envelope.
 	ConfirmMemoryBytes uint64
+	// MaterialLockRule reads the chain's material_lock_rule; nil is rule 0.
+	MaterialLockRule func(context.Context) uint32
 }
 
 func (c *Config) defaults() {
@@ -1197,6 +1199,10 @@ const (
 // nothing proves a report false (package B round-01 H1).
 var ErrFactsUnavailable = errors.New("auditmat: the chain's facts of the task could not be read")
 
+// ErrNoRuling is a recheck of a committed bundle this Task Builder can serve
+// but finds invalid: the chain takes no ruling of a Task Builder on that.
+var ErrNoRuling = errors.New("auditmat: a Task Builder does not rule on the content of a committed bundle")
+
 // Recheck rules on a Verifier's BUILDER_UNAVAILABLE report of a V1 task
 // (C4 §3.1). It always asks the Worker for its key when the locked object
 // reads back intact, as P-1 requires, before any ruling against the Worker.
@@ -1272,6 +1278,11 @@ func (s *Service) Recheck(ctx context.Context, taskID []byte) (Ruling, error) {
 		}
 	}
 	r := Classify(in)
+	if lockedByWorker(lock) && r.Outcome != taskv1.MaterialDisputeOutcomeV1_MATERIAL_DISPUTE_OUTCOME_V1_INFRA_OUTAGE_EXTEND &&
+		r.Outcome != taskv1.MaterialDisputeOutcomeV1_MATERIAL_DISPUTE_OUTCOME_V1_OBJECT_VALID_FALSE_REPORT {
+		// The Verifiers judge the content of a committed bundle.
+		return Ruling{}, ErrNoRuling
+	}
 	if r.Outcome == taskv1.MaterialDisputeOutcomeV1_MATERIAL_DISPUTE_OUTCOME_V1_OBJECT_VALID_FALSE_REPORT && !in.Facts.InputHashKnown {
 		// The input fact holds for every task; without it the checks proved
 		// nothing about the material.
@@ -1316,7 +1327,7 @@ func sha256Bytes(b []byte) []byte { h := sha256.Sum256(b); return h[:] }
 // whoever has the record.
 func (s *Service) notHolder(lock *taskv1.MaterialLockState) error {
 	holder := lock.GetHolderBuilder()
-	if holder == "" || holder == s.cfg.BuilderOperator {
+	if HoldsLock(lock, s.cfg.BuilderOperator) || (holder == "" && !lockedByWorker(lock)) {
 		return nil
 	}
 	return business(connect.CodeFailedPrecondition, "NOT_HOLDER: the locked material is held by Task Builder %s", holder)

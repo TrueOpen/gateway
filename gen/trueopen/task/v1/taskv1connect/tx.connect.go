@@ -61,6 +61,9 @@ const (
 	// MsgSubmitSignedMaterialReceiptProcedure is the fully-qualified name of the Msg's
 	// SubmitSignedMaterialReceipt RPC.
 	MsgSubmitSignedMaterialReceiptProcedure = "/task.v1.Msg/SubmitSignedMaterialReceipt"
+	// MsgRegisterAuditMaterialProcedure is the fully-qualified name of the Msg's RegisterAuditMaterial
+	// RPC.
+	MsgRegisterAuditMaterialProcedure = "/task.v1.Msg/RegisterAuditMaterial"
 	// MsgResolveMaterialDisputeProcedure is the fully-qualified name of the Msg's
 	// ResolveMaterialDispute RPC.
 	MsgResolveMaterialDisputeProcedure = "/task.v1.Msg/ResolveMaterialDispute"
@@ -250,6 +253,8 @@ type MsgClient interface {
 	BatchAttestMaterialReceipts(context.Context, *connect.Request[v1.MsgBatchAttestMaterialReceipts]) (*connect.Response[v1.MsgBatchAttestMaterialReceiptsResponse], error)
 	// SubmitSignedMaterialReceipt is the Worker's self-rescue material lock.
 	SubmitSignedMaterialReceipt(context.Context, *connect.Request[v1.MsgSubmitSignedMaterialReceipt]) (*connect.Response[v1.MsgSubmitSignedMaterialReceiptResponse], error)
+	// RegisterAuditMaterial registers the bundle of a sampled task by its Worker.
+	RegisterAuditMaterial(context.Context, *connect.Request[v1.MsgRegisterAuditMaterial]) (*connect.Response[v1.MsgRegisterAuditMaterialResponse], error)
 	// ResolveMaterialDispute is the Task Builder's ruling on a material report.
 	ResolveMaterialDispute(context.Context, *connect.Request[v1.MsgResolveMaterialDispute]) (*connect.Response[v1.MsgResolveMaterialDisputeResponse], error)
 	// CommitProbeBatchRoot commits one probe commitment root.
@@ -458,6 +463,12 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			httpClient,
 			baseURL+MsgSubmitSignedMaterialReceiptProcedure,
 			connect.WithSchema(msgMethods.ByName("SubmitSignedMaterialReceipt")),
+			connect.WithClientOptions(opts...),
+		),
+		registerAuditMaterial: connect.NewClient[v1.MsgRegisterAuditMaterial, v1.MsgRegisterAuditMaterialResponse](
+			httpClient,
+			baseURL+MsgRegisterAuditMaterialProcedure,
+			connect.WithSchema(msgMethods.ByName("RegisterAuditMaterial")),
 			connect.WithClientOptions(opts...),
 		),
 		resolveMaterialDispute: connect.NewClient[v1.MsgResolveMaterialDispute, v1.MsgResolveMaterialDisputeResponse](
@@ -825,6 +836,7 @@ type msgClient struct {
 	retryV1Quarantined              *connect.Client[v1.MsgRetryV1Quarantined, v1.MsgRetryV1QuarantinedResponse]
 	batchAttestMaterialReceipts     *connect.Client[v1.MsgBatchAttestMaterialReceipts, v1.MsgBatchAttestMaterialReceiptsResponse]
 	submitSignedMaterialReceipt     *connect.Client[v1.MsgSubmitSignedMaterialReceipt, v1.MsgSubmitSignedMaterialReceiptResponse]
+	registerAuditMaterial           *connect.Client[v1.MsgRegisterAuditMaterial, v1.MsgRegisterAuditMaterialResponse]
 	resolveMaterialDispute          *connect.Client[v1.MsgResolveMaterialDispute, v1.MsgResolveMaterialDisputeResponse]
 	commitProbeBatchRoot            *connect.Client[v1.MsgCommitProbeBatchRoot, v1.MsgCommitProbeBatchRootResponse]
 	revealProbeTask                 *connect.Client[v1.MsgRevealProbeTask, v1.MsgRevealProbeTaskResponse]
@@ -943,6 +955,11 @@ func (c *msgClient) BatchAttestMaterialReceipts(ctx context.Context, req *connec
 // SubmitSignedMaterialReceipt calls task.v1.Msg.SubmitSignedMaterialReceipt.
 func (c *msgClient) SubmitSignedMaterialReceipt(ctx context.Context, req *connect.Request[v1.MsgSubmitSignedMaterialReceipt]) (*connect.Response[v1.MsgSubmitSignedMaterialReceiptResponse], error) {
 	return c.submitSignedMaterialReceipt.CallUnary(ctx, req)
+}
+
+// RegisterAuditMaterial calls task.v1.Msg.RegisterAuditMaterial.
+func (c *msgClient) RegisterAuditMaterial(ctx context.Context, req *connect.Request[v1.MsgRegisterAuditMaterial]) (*connect.Response[v1.MsgRegisterAuditMaterialResponse], error) {
+	return c.registerAuditMaterial.CallUnary(ctx, req)
 }
 
 // ResolveMaterialDispute calls task.v1.Msg.ResolveMaterialDispute.
@@ -1263,6 +1280,8 @@ type MsgHandler interface {
 	BatchAttestMaterialReceipts(context.Context, *connect.Request[v1.MsgBatchAttestMaterialReceipts]) (*connect.Response[v1.MsgBatchAttestMaterialReceiptsResponse], error)
 	// SubmitSignedMaterialReceipt is the Worker's self-rescue material lock.
 	SubmitSignedMaterialReceipt(context.Context, *connect.Request[v1.MsgSubmitSignedMaterialReceipt]) (*connect.Response[v1.MsgSubmitSignedMaterialReceiptResponse], error)
+	// RegisterAuditMaterial registers the bundle of a sampled task by its Worker.
+	RegisterAuditMaterial(context.Context, *connect.Request[v1.MsgRegisterAuditMaterial]) (*connect.Response[v1.MsgRegisterAuditMaterialResponse], error)
 	// ResolveMaterialDispute is the Task Builder's ruling on a material report.
 	ResolveMaterialDispute(context.Context, *connect.Request[v1.MsgResolveMaterialDispute]) (*connect.Response[v1.MsgResolveMaterialDisputeResponse], error)
 	// CommitProbeBatchRoot commits one probe commitment root.
@@ -1467,6 +1486,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		MsgSubmitSignedMaterialReceiptProcedure,
 		svc.SubmitSignedMaterialReceipt,
 		connect.WithSchema(msgMethods.ByName("SubmitSignedMaterialReceipt")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgRegisterAuditMaterialHandler := connect.NewUnaryHandler(
+		MsgRegisterAuditMaterialProcedure,
+		svc.RegisterAuditMaterial,
+		connect.WithSchema(msgMethods.ByName("RegisterAuditMaterial")),
 		connect.WithHandlerOptions(opts...),
 	)
 	msgResolveMaterialDisputeHandler := connect.NewUnaryHandler(
@@ -1843,6 +1868,8 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgBatchAttestMaterialReceiptsHandler.ServeHTTP(w, r)
 		case MsgSubmitSignedMaterialReceiptProcedure:
 			msgSubmitSignedMaterialReceiptHandler.ServeHTTP(w, r)
+		case MsgRegisterAuditMaterialProcedure:
+			msgRegisterAuditMaterialHandler.ServeHTTP(w, r)
 		case MsgResolveMaterialDisputeProcedure:
 			msgResolveMaterialDisputeHandler.ServeHTTP(w, r)
 		case MsgCommitProbeBatchRootProcedure:
@@ -2014,6 +2041,10 @@ func (UnimplementedMsgHandler) BatchAttestMaterialReceipts(context.Context, *con
 
 func (UnimplementedMsgHandler) SubmitSignedMaterialReceipt(context.Context, *connect.Request[v1.MsgSubmitSignedMaterialReceipt]) (*connect.Response[v1.MsgSubmitSignedMaterialReceiptResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.SubmitSignedMaterialReceipt is not implemented"))
+}
+
+func (UnimplementedMsgHandler) RegisterAuditMaterial(context.Context, *connect.Request[v1.MsgRegisterAuditMaterial]) (*connect.Response[v1.MsgRegisterAuditMaterialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.RegisterAuditMaterial is not implemented"))
 }
 
 func (UnimplementedMsgHandler) ResolveMaterialDispute(context.Context, *connect.Request[v1.MsgResolveMaterialDispute]) (*connect.Response[v1.MsgResolveMaterialDisputeResponse], error) {
