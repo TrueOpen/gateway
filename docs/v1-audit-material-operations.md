@@ -124,7 +124,8 @@ nobody can verify the task, so every other selected Task Builder can keep a copy
 
 ```yaml
 audit_material:
-  replicas_enabled: true   # default false
+  replicas_enabled: true            # default false
+  replicas_allow_unattested: true   # test networks only, default false
 ```
 
 - **Give every Task Builder its own storage** (`data_centers`: own machine, own
@@ -146,7 +147,12 @@ audit_material:
   of the same task with an ACTIVE key on chain. The operator of a Task Builder
   outside a TEE can read it there. The check of TEE attestation records has its
   place in `internal/app/auditreplica.go` (`replicaAuthorizer.attested`) and is
-  not active yet.
+  not active yet. Until it is, the start with copies on is refused unless
+  `replicas_allow_unattested` is set, and that is not possible in TEE mode.
+- Sources: the first attempt starts at the holder, each later one at the next
+  selected Task Builder. A source has 30 seconds plus one second per MiB, and
+  serves at most two copies at a time to one Task Builder. A failed attempt is
+  repeated after 2 to 60 seconds; requests of others do not shorten that wait.
 - A holder that lost its `data_dir` and `key_dir` rebuilds its record when the
   next Verifier asks, from its bucket and another Task Builder's copy of the key.
 - A copy never rules on a report; only the holder on chain does.

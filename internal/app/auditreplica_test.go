@@ -109,6 +109,20 @@ func TestReplicasDefaultOffAndNeedTheEventBus(t *testing.T) {
 	}
 }
 
+func TestReplicasNeedTheAttestationCheckOrTheTestSwitch(t *testing.T) {
+	var a replicaAuthorizer
+	if err := a.checkAttestation(false); err == nil || !strings.Contains(err.Error(), "replicas_allow_unattested") {
+		t.Fatalf("copies without the attestation check: %v", err)
+	}
+	if err := a.checkAttestation(true); err != nil {
+		t.Fatal(err)
+	}
+	a.attested = func(context.Context, string, []byte) error { return nil }
+	if err := a.checkAttestation(false); err != nil {
+		t.Fatalf("with the check: %v", err)
+	}
+}
+
 // signOnly is a service signer without the capability to open sealed keys.
 type signOnly struct{ signer.Signer }
 
