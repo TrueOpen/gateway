@@ -110,9 +110,10 @@ type DispatchConfig struct {
 	// StateWalkRule makes the dispatch records of this Builder state the walk rule of the orders below
 	// full_walk_height as well (DispatchRecordV1.walk_rule 1). It shows that this Builder runs a
 	// version that can walk by the later rule, which every Builder's records should show before
-	// governance sets the height. Turn it on only after the chain was upgraded to a version that knows
-	// the field: an earlier chain refuses every record that carries it. From the height on the rule is
-	// always stated, whatever this value.
+	// governance sets the height. Turn it on only after the chain and then every Builder were upgraded
+	// to a version that knows the field: an earlier chain refuses every record that carries it, and an
+	// earlier Builder refuses the records synced to it. From the height on the rule is always stated,
+	// whatever this value.
 	StateWalkRule bool `yaml:"state_walk_rule"`
 	// InputRefusalLimit ends an order without a winner once Workers of this many distinct operators
 	// read its input at the offer stage and refused it INVALID_TICKET: the input breaks the Workers'

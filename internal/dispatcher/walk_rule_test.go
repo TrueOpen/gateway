@@ -46,11 +46,21 @@ func randomWalk(rng *rand.Rand) (walkCase, bool) {
 	draw := &dispatchdraw.Order{Members: members}
 	st := &orderState{Members: members}
 	cross := rng.IntN(4) // the resend from which the order is past the activation height
+	// A resend below the height again is refused once a round was past it (earlierWalkRefused), so
+	// the walk goes on with the next one, or ends here.
+	down := rng.IntN(4) == 0
 	for resend := 0; ; resend++ {
 		if resend > 12 {
 			return c, false
 		}
-		st.WalkFromStart = resend >= cross
+		fromStart := resend >= cross
+		if down && fromStart && rng.IntN(2) == 0 {
+			if st.WalkFromStart && len(st.Rounds) > 0 {
+				continue
+			}
+			fromStart = false
+		}
+		st.WalkFromStart = fromStart
 		if resend > 0 {
 			if st.skipped(st.WalkFromStart) > c.MaxSkips || !st.membersLeft(st.WalkFromStart) {
 				return c, false
@@ -181,6 +191,78 @@ func TestResendWalksFromRankZeroFromTheHeightOn(t *testing.T) {
 				t.Fatalf("walk_rule = %d", rule)
 			}
 		})
+	}
+}
+
+// A retry signed for a height below the walk height is not sent after a round that started at rank 0,
+// unless another epoch or binding generation starts the rounds afresh. The rounds asked ranks 2 and 0.
+func TestRetryBelowTheWalkHeightAfterALaterRound(t *testing.T) {
+	setup := func(t *testing.T) (*env, string) {
+		e := newEnv(t)
+		e.setWalkHeight(testESH)
+		s := e.session(0xaa, 0)
+		for i, op := range []string{op3, op7} {
+			e.handraises.setRoot(byte(0xd2+i), 2, op)
+			e.dispatch(e.order(s, 0, byte(i+1)))
+			if asked := e.reject(); asked != op {
+				t.Fatalf("round %d asked %s", i, asked)
+			}
+		}
+		e.handraises.setRoot(0xd4, 2, op1)
+		return e, s
+	}
+	t.Run("refused", func(t *testing.T) {
+		e, s := setup(t)
+		below := e.orderAt(s, 0, 3, testESH-1)
+		for name, err := range map[string]error{"probe": e.d.Probe(context.Background(), below), "dispatch": e.d.Dispatch(context.Background(), below)} {
+			var refused *dispatchdraw.EpochExhaustedError
+			if !errors.As(err, &refused) || refused.RetryHeight != testESH {
+				t.Fatalf("%s = %v", name, err)
+			}
+		}
+		if n := len(e.streams.offers()); n != 2 {
+			t.Fatalf("%d offers, want 2", n)
+		}
+		if _, st := e.phaseOf(s, 0); !st.WalkFromStart || len(st.Rounds) != 2 {
+			t.Fatalf("state changed: %+v", st)
+		}
+	})
+	t.Run("signed again at the height", func(t *testing.T) {
+		e, s := setup(t)
+		again := e.order(s, 0, 3)
+		if err := e.d.Probe(context.Background(), again); err != nil {
+			t.Fatal(err)
+		}
+		e.dispatch(again)
+		e.accept()
+		if record := e.onlyBundle().Entry.GetRecord(); record.GetWalkRule() != walkRuleFromStart || len(record.GetRounds()) != 3 {
+			t.Fatalf("record = %v", record)
+		}
+	})
+	t.Run("another epoch", func(t *testing.T) {
+		e, s := setup(t)
+		e.drawer.mu.Lock()
+		e.drawer.epoch = nextEpoch
+		e.drawer.mu.Unlock()
+		e.dispatch(e.orderAt(s, 0, 3, testESH-1))
+		e.accept()
+		if record := e.onlyBundle().Entry.GetRecord(); record.GetWalkRule() == walkRuleFromStart || len(record.GetRounds()) != 1 {
+			t.Fatalf("record = %v", record)
+		}
+	})
+}
+
+// No new order is taken while the params are stale.
+func TestStaleParamsTakeNoOrder(t *testing.T) {
+	e := newEnv(t)
+	o := e.order(e.session(0xaa, 0), 0, 1)
+	e.d.ParamsStale()
+	if err := e.d.Probe(context.Background(), o); !errors.Is(err, dispatchdraw.ErrNoCapacity) {
+		t.Fatalf("probe = %v", err)
+	}
+	e.setWalkHeight(0)
+	if err := e.d.Probe(context.Background(), o); err != nil {
+		t.Fatalf("probe = %v", err)
 	}
 }
 

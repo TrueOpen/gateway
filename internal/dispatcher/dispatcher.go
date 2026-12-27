@@ -419,7 +419,9 @@ type Dispatcher struct {
 	log    *slog.Logger
 	clock  Clock
 	params atomic.Pointer[Params]
-	slots  slotBook
+	// paramsStale is set by ParamsStale.
+	paramsStale atomic.Bool
+	slots       slotBook
 	// warming is set while a run of warmPools is under way.
 	warming atomic.Bool
 	// v1Pause is the V1 (model, environment class) dispatch pause gate (v1_pause.go); nil: none.
@@ -539,7 +541,14 @@ func New(cfg Config, params Params) (*Dispatcher, error) {
 func (d *Dispatcher) draining() bool { return d.cfg.Draining != nil && d.cfg.Draining() }
 
 // SetParams replaces the walk's params after a params change on chain.
-func (d *Dispatcher) SetParams(p Params) { d.params.Store(&p) }
+func (d *Dispatcher) SetParams(p Params) {
+	d.params.Store(&p)
+	d.paramsStale.Store(false)
+}
+
+// ParamsStale stops this Builder from taking new orders until SetParams: its params could not be
+// read for so long that the chain may apply others by now.
+func (d *Dispatcher) ParamsStale() { d.paramsStale.Store(true) }
 
 // Start resumes the orders a previous run left (see recover) and hands the accepted ones to the
 // Recorder again.
@@ -707,6 +716,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 	if !ok || entry.TaskHash != o.TaskHash || entry.State != inflight.StateDispatching {
 		return fmt.Errorf("%w: session %s sequence %d", ErrNotReserved, o.SessionID, o.OrderSequence)
 	}
+	if err := d.earlierWalkRefused(ctx, o, signed.GetOrder()); err != nil {
+		return err
+	}
 	windows := d.sessionWindows(ctx, o.SessionID)
 	key := stateKey(o.SessionID, o.OrderSequence)
 	existing := d.get(key)
@@ -795,7 +807,8 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 // the user retries this Builder later, so it is checked before any NO_CAPACITY answer), this
 // Builder's current service key is revoked (revokedKey), its Builder VRF key cannot prove the
 // order's epoch (vrfKeyNotReady), the order retries a failed sequence whose earlier attempts in
-// the same epoch and binding generation used up its members or max_skips (exhaustedRetry), the
+// the same epoch and binding generation used up its members or max_skips (exhaustedRetry) or
+// followed a later walk rule than its own (earlierWalkRefused), the
 // latest handraise root holds no admitted, unexpired handraise with a free slot for the order's
 // profile, or, when an earlier order of the epoch already read the order's pool, no such
 // handraise is a pool member's (the roster would be empty). The pool is not read for Probe:
@@ -803,6 +816,9 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if d.draining() {
 		return fmt.Errorf("%w: %w", dispatchdraw.ErrNoCapacity, ErrDraining)
+	}
+	if d.paramsStale.Load() {
+		return fmt.Errorf("%w: this Builder could not read the chain's dispatch params for too long", dispatchdraw.ErrNoCapacity)
 	}
 	var signed taskv1.SignedOrderV2
 	if err := proto.Unmarshal(o.SignedOrder, &signed); err != nil {
@@ -833,6 +849,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	}
 	if err := d.cfg.Drawer.Ready(ctx, epoch); err != nil {
 		return vrfKeyNotReady(err)
+	}
+	if err := d.earlierWalkRefused(ctx, o, signed.GetOrder()); err != nil {
+		return err
 	}
 	if err := d.exhaustedRetry(ctx, o, epoch); err != nil {
 		return err

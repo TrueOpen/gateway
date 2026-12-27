@@ -190,8 +190,14 @@ dispatch:
   # order, each refusing operator gets one reject in its reject rate. An INVALID_TICKET without an
   # offer-stage read always counts as a reject.
   input_refusal_limit: 2
-  # State the walk rule in every dispatch record. Turn it on once the chain runs a version that
-  # knows DispatchRecordV1.walk_rule; an earlier chain refuses every record that carries it.
+  # State the walk rule in every dispatch record. In this order:
+  #   1. the chain is upgraded to a version that knows DispatchRecordV1.walk_rule: an earlier one
+  #      refuses every record that carries it;
+  #   2. every Builder runs a version that knows it: an earlier one refuses the records the others
+  #      sync to it;
+  #   3. each Builder turns this on;
+  #   4. the latest records of all Builders state rule 1;
+  #   5. governance sets dispatch.full_walk_height.
   state_walk_rule: false
   # Public RTT admission threshold: a handraise measured above it is not admitted and its root leaf
   # records the RTT. 0 admits every RTT.
