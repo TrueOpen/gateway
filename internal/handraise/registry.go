@@ -178,6 +178,10 @@ type Registry struct {
 	threshold RTTThresholdChange
 	history   []RTTThresholdChange // every threshold used, oldest first
 	latest    *IssuedRoot
+	// floor is the lowest root_height of a root that replaces latest (LatestRootForOrder).
+	floor uint64
+	// bindMu is held shared by LatestRootForOrder and exclusively while a root is made the latest.
+	bindMu sync.RWMutex
 	// last is the last verified standing handraise per operator, for display. It survives
 	// Withdraw and expiry but not a restart: it lives in memory only.
 	last map[string]LastStanding
