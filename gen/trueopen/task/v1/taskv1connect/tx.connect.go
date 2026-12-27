@@ -150,6 +150,8 @@ const (
 	MsgSweepDeadlineProcedure = "/task.v1.Msg/SweepDeadline"
 	// MsgRecordDispatchProcedure is the fully-qualified name of the Msg's RecordDispatch RPC.
 	MsgRecordDispatchProcedure = "/task.v1.Msg/RecordDispatch"
+	// MsgRecordOwnDispatchProcedure is the fully-qualified name of the Msg's RecordOwnDispatch RPC.
+	MsgRecordOwnDispatchProcedure = "/task.v1.Msg/RecordOwnDispatch"
 	// MsgClaimDispatchCompensationProcedure is the fully-qualified name of the Msg's
 	// ClaimDispatchCompensation RPC.
 	MsgClaimDispatchCompensationProcedure = "/task.v1.Msg/ClaimDispatchCompensation"
@@ -223,6 +225,14 @@ const (
 	// MsgSubmitMalformedOpeningVoteProcedure is the fully-qualified name of the Msg's
 	// SubmitMalformedOpeningVote RPC.
 	MsgSubmitMalformedOpeningVoteProcedure = "/task.v1.Msg/SubmitMalformedOpeningVote"
+	// MsgChallengeDispatchInputMismatchProcedure is the fully-qualified name of the Msg's
+	// ChallengeDispatchInputMismatch RPC.
+	MsgChallengeDispatchInputMismatchProcedure = "/task.v1.Msg/ChallengeDispatchInputMismatch"
+	// MsgClaimGatewayFaultPayProcedure is the fully-qualified name of the Msg's ClaimGatewayFaultPay
+	// RPC.
+	MsgClaimGatewayFaultPayProcedure = "/task.v1.Msg/ClaimGatewayFaultPay"
+	// MsgDecideQuotaRefundsProcedure is the fully-qualified name of the Msg's DecideQuotaRefunds RPC.
+	MsgDecideQuotaRefundsProcedure = "/task.v1.Msg/DecideQuotaRefunds"
 )
 
 // MsgClient is a client for the task.v1.Msg service.
@@ -330,6 +340,8 @@ type MsgClient interface {
 	SweepDeadline(context.Context, *connect.Request[v1.MsgSweepDeadline]) (*connect.Response[v1.MsgSweepDeadlineResponse], error)
 	// RecordDispatch executes the RecordDispatch operation.
 	RecordDispatch(context.Context, *connect.Request[v1.MsgRecordDispatch]) (*connect.Response[v1.MsgRecordDispatchResponse], error)
+	// RecordOwnDispatch records an accepted order through its Worker.
+	RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error)
 	// ClaimDispatchCompensation executes the ClaimDispatchCompensation operation.
 	ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error)
 	// RebutDispatchCompensation executes the RebutDispatchCompensation operation.
@@ -380,6 +392,12 @@ type MsgClient interface {
 	ReportMalformedOpening(context.Context, *connect.Request[v1.MsgReportMalformedOpening]) (*connect.Response[v1.MsgReportMalformedOpeningResponse], error)
 	// SubmitMalformedOpeningVote submits one H+2 Panel member's <0.5s --check-opening-only verdict.
 	SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error)
+	// ChallengeDispatchInputMismatch proves a ticket whose input is not its order's.
+	ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error)
+	// ClaimGatewayFaultPay asks for work a gateway fault left unpaid.
+	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
+	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
+	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
 }
 
 // NewMsgClient constructs a client for the task.v1.Msg service. By default, it uses the Connect
@@ -669,6 +687,12 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("RecordDispatch")),
 			connect.WithClientOptions(opts...),
 		),
+		recordOwnDispatch: connect.NewClient[v1.MsgRecordOwnDispatch, v1.MsgRecordOwnDispatchResponse](
+			httpClient,
+			baseURL+MsgRecordOwnDispatchProcedure,
+			connect.WithSchema(msgMethods.ByName("RecordOwnDispatch")),
+			connect.WithClientOptions(opts...),
+		),
 		claimDispatchCompensation: connect.NewClient[v1.MsgClaimDispatchCompensation, v1.MsgClaimDispatchCompensationResponse](
 			httpClient,
 			baseURL+MsgClaimDispatchCompensationProcedure,
@@ -819,6 +843,24 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("SubmitMalformedOpeningVote")),
 			connect.WithClientOptions(opts...),
 		),
+		challengeDispatchInputMismatch: connect.NewClient[v1.MsgChallengeDispatchInputMismatch, v1.MsgChallengeDispatchInputMismatchResponse](
+			httpClient,
+			baseURL+MsgChallengeDispatchInputMismatchProcedure,
+			connect.WithSchema(msgMethods.ByName("ChallengeDispatchInputMismatch")),
+			connect.WithClientOptions(opts...),
+		),
+		claimGatewayFaultPay: connect.NewClient[v1.MsgClaimGatewayFaultPay, v1.MsgClaimGatewayFaultPayResponse](
+			httpClient,
+			baseURL+MsgClaimGatewayFaultPayProcedure,
+			connect.WithSchema(msgMethods.ByName("ClaimGatewayFaultPay")),
+			connect.WithClientOptions(opts...),
+		),
+		decideQuotaRefunds: connect.NewClient[v1.MsgDecideQuotaRefunds, v1.MsgDecideQuotaRefundsResponse](
+			httpClient,
+			baseURL+MsgDecideQuotaRefundsProcedure,
+			connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -870,6 +912,7 @@ type msgClient struct {
 	settleTask                      *connect.Client[v1.MsgSettleTask, v1.MsgSettleTaskResponse]
 	sweepDeadline                   *connect.Client[v1.MsgSweepDeadline, v1.MsgSweepDeadlineResponse]
 	recordDispatch                  *connect.Client[v1.MsgRecordDispatch, v1.MsgRecordDispatchResponse]
+	recordOwnDispatch               *connect.Client[v1.MsgRecordOwnDispatch, v1.MsgRecordOwnDispatchResponse]
 	claimDispatchCompensation       *connect.Client[v1.MsgClaimDispatchCompensation, v1.MsgClaimDispatchCompensationResponse]
 	rebutDispatchCompensation       *connect.Client[v1.MsgRebutDispatchCompensation, v1.MsgRebutDispatchCompensationResponse]
 	challengeDispatchOmission       *connect.Client[v1.MsgChallengeDispatchOmission, v1.MsgChallengeDispatchOmissionResponse]
@@ -895,6 +938,9 @@ type msgClient struct {
 	submitDLEQFaultProof            *connect.Client[v1.MsgSubmitDLEQFaultProof, v1.MsgSubmitDLEQFaultProofResponse]
 	reportMalformedOpening          *connect.Client[v1.MsgReportMalformedOpening, v1.MsgReportMalformedOpeningResponse]
 	submitMalformedOpeningVote      *connect.Client[v1.MsgSubmitMalformedOpeningVote, v1.MsgSubmitMalformedOpeningVoteResponse]
+	challengeDispatchInputMismatch  *connect.Client[v1.MsgChallengeDispatchInputMismatch, v1.MsgChallengeDispatchInputMismatchResponse]
+	claimGatewayFaultPay            *connect.Client[v1.MsgClaimGatewayFaultPay, v1.MsgClaimGatewayFaultPayResponse]
+	decideQuotaRefunds              *connect.Client[v1.MsgDecideQuotaRefunds, v1.MsgDecideQuotaRefundsResponse]
 }
 
 // UpdateTaskParams calls task.v1.Msg.UpdateTaskParams.
@@ -1127,6 +1173,11 @@ func (c *msgClient) RecordDispatch(ctx context.Context, req *connect.Request[v1.
 	return c.recordDispatch.CallUnary(ctx, req)
 }
 
+// RecordOwnDispatch calls task.v1.Msg.RecordOwnDispatch.
+func (c *msgClient) RecordOwnDispatch(ctx context.Context, req *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error) {
+	return c.recordOwnDispatch.CallUnary(ctx, req)
+}
+
 // ClaimDispatchCompensation calls task.v1.Msg.ClaimDispatchCompensation.
 func (c *msgClient) ClaimDispatchCompensation(ctx context.Context, req *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error) {
 	return c.claimDispatchCompensation.CallUnary(ctx, req)
@@ -1252,6 +1303,21 @@ func (c *msgClient) SubmitMalformedOpeningVote(ctx context.Context, req *connect
 	return c.submitMalformedOpeningVote.CallUnary(ctx, req)
 }
 
+// ChallengeDispatchInputMismatch calls task.v1.Msg.ChallengeDispatchInputMismatch.
+func (c *msgClient) ChallengeDispatchInputMismatch(ctx context.Context, req *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error) {
+	return c.challengeDispatchInputMismatch.CallUnary(ctx, req)
+}
+
+// ClaimGatewayFaultPay calls task.v1.Msg.ClaimGatewayFaultPay.
+func (c *msgClient) ClaimGatewayFaultPay(ctx context.Context, req *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error) {
+	return c.claimGatewayFaultPay.CallUnary(ctx, req)
+}
+
+// DecideQuotaRefunds calls task.v1.Msg.DecideQuotaRefunds.
+func (c *msgClient) DecideQuotaRefunds(ctx context.Context, req *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error) {
+	return c.decideQuotaRefunds.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the task.v1.Msg service.
 type MsgHandler interface {
 	// UpdateTaskParams applies one governance Task params version.
@@ -1357,6 +1423,8 @@ type MsgHandler interface {
 	SweepDeadline(context.Context, *connect.Request[v1.MsgSweepDeadline]) (*connect.Response[v1.MsgSweepDeadlineResponse], error)
 	// RecordDispatch executes the RecordDispatch operation.
 	RecordDispatch(context.Context, *connect.Request[v1.MsgRecordDispatch]) (*connect.Response[v1.MsgRecordDispatchResponse], error)
+	// RecordOwnDispatch records an accepted order through its Worker.
+	RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error)
 	// ClaimDispatchCompensation executes the ClaimDispatchCompensation operation.
 	ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error)
 	// RebutDispatchCompensation executes the RebutDispatchCompensation operation.
@@ -1407,6 +1475,12 @@ type MsgHandler interface {
 	ReportMalformedOpening(context.Context, *connect.Request[v1.MsgReportMalformedOpening]) (*connect.Response[v1.MsgReportMalformedOpeningResponse], error)
 	// SubmitMalformedOpeningVote submits one H+2 Panel member's <0.5s --check-opening-only verdict.
 	SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error)
+	// ChallengeDispatchInputMismatch proves a ticket whose input is not its order's.
+	ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error)
+	// ClaimGatewayFaultPay asks for work a gateway fault left unpaid.
+	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
+	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
+	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1692,6 +1766,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("RecordDispatch")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgRecordOwnDispatchHandler := connect.NewUnaryHandler(
+		MsgRecordOwnDispatchProcedure,
+		svc.RecordOwnDispatch,
+		connect.WithSchema(msgMethods.ByName("RecordOwnDispatch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	msgClaimDispatchCompensationHandler := connect.NewUnaryHandler(
 		MsgClaimDispatchCompensationProcedure,
 		svc.ClaimDispatchCompensation,
@@ -1842,6 +1922,24 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("SubmitMalformedOpeningVote")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgChallengeDispatchInputMismatchHandler := connect.NewUnaryHandler(
+		MsgChallengeDispatchInputMismatchProcedure,
+		svc.ChallengeDispatchInputMismatch,
+		connect.WithSchema(msgMethods.ByName("ChallengeDispatchInputMismatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgClaimGatewayFaultPayHandler := connect.NewUnaryHandler(
+		MsgClaimGatewayFaultPayProcedure,
+		svc.ClaimGatewayFaultPay,
+		connect.WithSchema(msgMethods.ByName("ClaimGatewayFaultPay")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgDecideQuotaRefundsHandler := connect.NewUnaryHandler(
+		MsgDecideQuotaRefundsProcedure,
+		svc.DecideQuotaRefunds,
+		connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateTaskParamsProcedure:
@@ -1936,6 +2034,8 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgSweepDeadlineHandler.ServeHTTP(w, r)
 		case MsgRecordDispatchProcedure:
 			msgRecordDispatchHandler.ServeHTTP(w, r)
+		case MsgRecordOwnDispatchProcedure:
+			msgRecordOwnDispatchHandler.ServeHTTP(w, r)
 		case MsgClaimDispatchCompensationProcedure:
 			msgClaimDispatchCompensationHandler.ServeHTTP(w, r)
 		case MsgRebutDispatchCompensationProcedure:
@@ -1986,6 +2086,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgReportMalformedOpeningHandler.ServeHTTP(w, r)
 		case MsgSubmitMalformedOpeningVoteProcedure:
 			msgSubmitMalformedOpeningVoteHandler.ServeHTTP(w, r)
+		case MsgChallengeDispatchInputMismatchProcedure:
+			msgChallengeDispatchInputMismatchHandler.ServeHTTP(w, r)
+		case MsgClaimGatewayFaultPayProcedure:
+			msgClaimGatewayFaultPayHandler.ServeHTTP(w, r)
+		case MsgDecideQuotaRefundsProcedure:
+			msgDecideQuotaRefundsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2179,6 +2285,10 @@ func (UnimplementedMsgHandler) RecordDispatch(context.Context, *connect.Request[
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.RecordDispatch is not implemented"))
 }
 
+func (UnimplementedMsgHandler) RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.RecordOwnDispatch is not implemented"))
+}
+
 func (UnimplementedMsgHandler) ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ClaimDispatchCompensation is not implemented"))
 }
@@ -2277,4 +2387,16 @@ func (UnimplementedMsgHandler) ReportMalformedOpening(context.Context, *connect.
 
 func (UnimplementedMsgHandler) SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.SubmitMalformedOpeningVote is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ChallengeDispatchInputMismatch is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ClaimGatewayFaultPay is not implemented"))
+}
+
+func (UnimplementedMsgHandler) DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.DecideQuotaRefunds is not implemented"))
 }

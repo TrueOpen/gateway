@@ -5,6 +5,7 @@ package task.v1;
 import "task/v1/anchor.proto";
 import "task/v1/anchor_panel.proto";
 import "task/v1/fee_rule_5.proto";
+import "task/v1/penalty.proto";
 import "task/v1/query_dispatch.proto";
 import "task/v1/query_session.proto";
 import "task/v1/query_settlement_build.proto";
@@ -165,6 +166,15 @@ service Query {
   // V1TaskBillingInputs returns the order's attested input token count and
   // work units (CHAINFIX1).
   rpc V1TaskBillingInputs(QueryV1TaskBillingInputsRequest) returns (QueryV1TaskBillingInputsResponse);
+
+  // GatewayStanding returns the heights at which a gateway could not record
+  // orders. NotFound when the chain keeps no row for it.
+  rpc GatewayStanding(QueryGatewayStandingRequest) returns (QueryGatewayStandingResponse);
+  // QuotaOvercharge returns the refund state of one task whose channel quota could
+  // not be read.
+  rpc QuotaOvercharge(QueryQuotaOverchargeRequest) returns (QueryQuotaOverchargeResponse);
+  // PenaltyHoldCount returns how many holds of an account ran out undecided.
+  rpc PenaltyHoldCount(QueryPenaltyHoldCountRequest) returns (QueryPenaltyHoldCountResponse);
 }
 
 // Fresh Phase 0 has no settlement preview, challenge-id, proof, opening, or

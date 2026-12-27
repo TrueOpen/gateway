@@ -168,6 +168,12 @@ const (
 	// QueryV1TaskBillingInputsProcedure is the fully-qualified name of the Query's V1TaskBillingInputs
 	// RPC.
 	QueryV1TaskBillingInputsProcedure = "/task.v1.Query/V1TaskBillingInputs"
+	// QueryGatewayStandingProcedure is the fully-qualified name of the Query's GatewayStanding RPC.
+	QueryGatewayStandingProcedure = "/task.v1.Query/GatewayStanding"
+	// QueryQuotaOverchargeProcedure is the fully-qualified name of the Query's QuotaOvercharge RPC.
+	QueryQuotaOverchargeProcedure = "/task.v1.Query/QuotaOvercharge"
+	// QueryPenaltyHoldCountProcedure is the fully-qualified name of the Query's PenaltyHoldCount RPC.
+	QueryPenaltyHoldCountProcedure = "/task.v1.Query/PenaltyHoldCount"
 )
 
 // QueryClient is a client for the task.v1.Query service.
@@ -303,6 +309,14 @@ type QueryClient interface {
 	// V1TaskBillingInputs returns the order's attested input token count and
 	// work units (CHAINFIX1).
 	V1TaskBillingInputs(context.Context, *connect.Request[v1.QueryV1TaskBillingInputsRequest]) (*connect.Response[v1.QueryV1TaskBillingInputsResponse], error)
+	// GatewayStanding returns the heights at which a gateway could not record
+	// orders. NotFound when the chain keeps no row for it.
+	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// QuotaOvercharge returns the refund state of one task whose channel quota could
+	// not be read.
+	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
+	// PenaltyHoldCount returns how many holds of an account ran out undecided.
+	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
 }
 
 // NewQueryClient constructs a client for the task.v1.Query service. By default, it uses the Connect
@@ -664,6 +678,24 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("V1TaskBillingInputs")),
 			connect.WithClientOptions(opts...),
 		),
+		gatewayStanding: connect.NewClient[v1.QueryGatewayStandingRequest, v1.QueryGatewayStandingResponse](
+			httpClient,
+			baseURL+QueryGatewayStandingProcedure,
+			connect.WithSchema(queryMethods.ByName("GatewayStanding")),
+			connect.WithClientOptions(opts...),
+		),
+		quotaOvercharge: connect.NewClient[v1.QueryQuotaOverchargeRequest, v1.QueryQuotaOverchargeResponse](
+			httpClient,
+			baseURL+QueryQuotaOverchargeProcedure,
+			connect.WithSchema(queryMethods.ByName("QuotaOvercharge")),
+			connect.WithClientOptions(opts...),
+		),
+		penaltyHoldCount: connect.NewClient[v1.QueryPenaltyHoldCountRequest, v1.QueryPenaltyHoldCountResponse](
+			httpClient,
+			baseURL+QueryPenaltyHoldCountProcedure,
+			connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -727,6 +759,9 @@ type queryClient struct {
 	v1VerifierTasks                     *connect.Client[v1.QueryV1VerifierTasksRequest, v1.QueryV1VerifierTasksResponse]
 	v1PanelVote                         *connect.Client[v1.QueryV1PanelVoteRequest, v1.QueryV1PanelVoteResponse]
 	v1TaskBillingInputs                 *connect.Client[v1.QueryV1TaskBillingInputsRequest, v1.QueryV1TaskBillingInputsResponse]
+	gatewayStanding                     *connect.Client[v1.QueryGatewayStandingRequest, v1.QueryGatewayStandingResponse]
+	quotaOvercharge                     *connect.Client[v1.QueryQuotaOverchargeRequest, v1.QueryQuotaOverchargeResponse]
+	penaltyHoldCount                    *connect.Client[v1.QueryPenaltyHoldCountRequest, v1.QueryPenaltyHoldCountResponse]
 }
 
 // Params calls task.v1.Query.Params.
@@ -1019,6 +1054,21 @@ func (c *queryClient) V1TaskBillingInputs(ctx context.Context, req *connect.Requ
 	return c.v1TaskBillingInputs.CallUnary(ctx, req)
 }
 
+// GatewayStanding calls task.v1.Query.GatewayStanding.
+func (c *queryClient) GatewayStanding(ctx context.Context, req *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error) {
+	return c.gatewayStanding.CallUnary(ctx, req)
+}
+
+// QuotaOvercharge calls task.v1.Query.QuotaOvercharge.
+func (c *queryClient) QuotaOvercharge(ctx context.Context, req *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error) {
+	return c.quotaOvercharge.CallUnary(ctx, req)
+}
+
+// PenaltyHoldCount calls task.v1.Query.PenaltyHoldCount.
+func (c *queryClient) PenaltyHoldCount(ctx context.Context, req *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error) {
+	return c.penaltyHoldCount.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the task.v1.Query service.
 type QueryHandler interface {
 	// Params returns Task parameters.
@@ -1152,6 +1202,14 @@ type QueryHandler interface {
 	// V1TaskBillingInputs returns the order's attested input token count and
 	// work units (CHAINFIX1).
 	V1TaskBillingInputs(context.Context, *connect.Request[v1.QueryV1TaskBillingInputsRequest]) (*connect.Response[v1.QueryV1TaskBillingInputsResponse], error)
+	// GatewayStanding returns the heights at which a gateway could not record
+	// orders. NotFound when the chain keeps no row for it.
+	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// QuotaOvercharge returns the refund state of one task whose channel quota could
+	// not be read.
+	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
+	// PenaltyHoldCount returns how many holds of an account ran out undecided.
+	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1509,6 +1567,24 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("V1TaskBillingInputs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryGatewayStandingHandler := connect.NewUnaryHandler(
+		QueryGatewayStandingProcedure,
+		svc.GatewayStanding,
+		connect.WithSchema(queryMethods.ByName("GatewayStanding")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryQuotaOverchargeHandler := connect.NewUnaryHandler(
+		QueryQuotaOverchargeProcedure,
+		svc.QuotaOvercharge,
+		connect.WithSchema(queryMethods.ByName("QuotaOvercharge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryPenaltyHoldCountHandler := connect.NewUnaryHandler(
+		QueryPenaltyHoldCountProcedure,
+		svc.PenaltyHoldCount,
+		connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1627,6 +1703,12 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryV1PanelVoteHandler.ServeHTTP(w, r)
 		case QueryV1TaskBillingInputsProcedure:
 			queryV1TaskBillingInputsHandler.ServeHTTP(w, r)
+		case QueryGatewayStandingProcedure:
+			queryGatewayStandingHandler.ServeHTTP(w, r)
+		case QueryQuotaOverchargeProcedure:
+			queryQuotaOverchargeHandler.ServeHTTP(w, r)
+		case QueryPenaltyHoldCountProcedure:
+			queryPenaltyHoldCountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1866,4 +1948,16 @@ func (UnimplementedQueryHandler) V1PanelVote(context.Context, *connect.Request[v
 
 func (UnimplementedQueryHandler) V1TaskBillingInputs(context.Context, *connect.Request[v1.QueryV1TaskBillingInputsRequest]) (*connect.Response[v1.QueryV1TaskBillingInputsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.V1TaskBillingInputs is not implemented"))
+}
+
+func (UnimplementedQueryHandler) GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayStanding is not implemented"))
+}
+
+func (UnimplementedQueryHandler) QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.QuotaOvercharge is not implemented"))
+}
+
+func (UnimplementedQueryHandler) PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.PenaltyHoldCount is not implemented"))
 }

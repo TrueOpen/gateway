@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sharedv1 "github.com/TrueOpen/nexus/gen/trueopen/shared/v1"
+	stakebookv1 "github.com/TrueOpen/nexus/gen/trueopen/stakebook/v1"
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/attempt"
 	"github.com/TrueOpen/nexus/internal/chaincli"
@@ -27,6 +28,17 @@ type orderChain struct {
 	claimReads atomic.Int32
 	// tolerance is task params verification.input_token_tolerance.
 	tolerance atomic.Uint64
+	// drawFault is the stakebook parameter gateway_fault_draw_height; stakeErr fails its reads.
+	drawFault uint64
+	stakeErr  error
+}
+
+func (c *orderChain) QueryStakebookParams(context.Context) (*stakebookv1.StakebookParamsV1, error) {
+	return &stakebookv1.StakebookParamsV1{GatewayFaultDrawHeight: c.drawFault}, c.stakeErr
+}
+
+func (c *orderChain) QueryGatewayPenalty(context.Context, string) (*stakebookv1.GatewayPenaltyState, error) {
+	return nil, c.stakeErr
 }
 
 func (c *orderChain) QueryInputTokenTolerance(context.Context) (uint64, error) {

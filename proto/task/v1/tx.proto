@@ -14,6 +14,7 @@ import "task/v1/msg_dispatch.proto";
 import "task/v1/msg_session.proto";
 import "task/v1/msg_settlement.proto";
 import "task/v1/msg_verification.proto";
+import "task/v1/penalty.proto";
 
 option go_package = "github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1";
 
@@ -128,6 +129,9 @@ service Msg {
   // RecordDispatch executes the RecordDispatch operation.
   rpc RecordDispatch(MsgRecordDispatch) returns (MsgRecordDispatchResponse);
 
+  // RecordOwnDispatch records an accepted order through its Worker.
+  rpc RecordOwnDispatch(MsgRecordOwnDispatch) returns (MsgRecordOwnDispatchResponse);
+
   // ClaimDispatchCompensation executes the ClaimDispatchCompensation operation.
   rpc ClaimDispatchCompensation(MsgClaimDispatchCompensation) returns (MsgClaimDispatchCompensationResponse);
 
@@ -189,4 +193,10 @@ service Msg {
   rpc ReportMalformedOpening(MsgReportMalformedOpening) returns (MsgReportMalformedOpeningResponse);
   // SubmitMalformedOpeningVote submits one H+2 Panel member's <0.5s --check-opening-only verdict.
   rpc SubmitMalformedOpeningVote(MsgSubmitMalformedOpeningVote) returns (MsgSubmitMalformedOpeningVoteResponse);
+  // ChallengeDispatchInputMismatch proves a ticket whose input is not its order's.
+  rpc ChallengeDispatchInputMismatch(MsgChallengeDispatchInputMismatch) returns (MsgChallengeDispatchInputMismatchResponse);
+  // ClaimGatewayFaultPay asks for work a gateway fault left unpaid.
+  rpc ClaimGatewayFaultPay(MsgClaimGatewayFaultPay) returns (MsgClaimGatewayFaultPayResponse);
+  // DecideQuotaRefunds decides refunds the chain could not; signed by governance.
+  rpc DecideQuotaRefunds(MsgDecideQuotaRefunds) returns (MsgDecideQuotaRefundsResponse);
 }

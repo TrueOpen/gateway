@@ -14,7 +14,7 @@ import (
 )
 
 func (d *Dispatcher) billingDemotionActive() bool {
-	return d.cfg.Dispatch.BillingDemotion.Enabled && d.cfg.BillingDemoter != nil
+	return d.cfg.Dispatch.BillingDemotion.Enabled && d.cfg.BillingDemoter != nil && !d.followDraw.Load()
 }
 
 func (d *Dispatcher) orderModelHex(o *order) string {

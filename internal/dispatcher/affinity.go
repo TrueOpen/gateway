@@ -28,7 +28,7 @@ func profileModelKey(p dispatchdraw.Profile) string {
 }
 
 func (d *Dispatcher) initAffinity() error {
-	if !d.cfg.Dispatch.EnablePrefixAffinity {
+	if !d.prefixAffinity() {
 		return nil
 	}
 	salt := d.cfg.AffinitySalt
@@ -46,7 +46,7 @@ func (d *Dispatcher) initAffinity() error {
 }
 
 func (d *Dispatcher) profileRouter(pool *dispatchdraw.Pool) *profileAffinityRouter {
-	if !d.cfg.Dispatch.EnablePrefixAffinity || pool == nil {
+	if !d.prefixAffinity() || pool == nil {
 		return nil
 	}
 	d.affinityMu.Lock()
@@ -165,7 +165,7 @@ func (d *Dispatcher) affinityPreferences(
 	pool *dispatchdraw.Pool,
 	firstRoster *dispatchdraw.Roster,
 ) []string {
-	if !d.cfg.Dispatch.EnablePrefixAffinity || pool == nil || firstRoster == nil {
+	if !d.prefixAffinity() || pool == nil || firstRoster == nil {
 		return nil
 	}
 	req, ok := d.inspectOrderPrefix(ctx, o, pool.Profile)
@@ -256,7 +256,7 @@ func (d *Dispatcher) affinityPreferences(
 // actually accepted the order. Caller holds o.mu.
 func (d *Dispatcher) bindAcceptedAffinityAnchor(o *order, operator string) {
 	anchor := o.affinityAnchor
-	if anchor == nil || operator == "" || !d.cfg.Dispatch.EnablePrefixAffinity {
+	if anchor == nil || operator == "" || !d.prefixAffinity() {
 		return
 	}
 	d.affinityMu.Lock()

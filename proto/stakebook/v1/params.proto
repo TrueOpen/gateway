@@ -1,0 +1,116 @@
+syntax = "proto3";
+package stakebook.v1;
+
+import "shared/v1/amount.proto";
+import "stakebook/v1/stakebook.proto";
+
+option go_package = "github.com/TrueOpen/nexus/gen/trueopen/stakebook/v1;stakebookv1";
+
+// RoleCap bounds the bootstrap funds of one role.
+message RoleCap {
+  StakeRole role = 1;
+  shared.v1.Amount cap = 2;
+  // Most one address may hold in the role; zero means only cap applies.
+  shared.v1.Amount per_address_cap = 3;
+}
+
+// StakebookParamsV1 is the governed parameter root of stakes, channels,
+// delegation and bootstrap funds.
+message StakebookParamsV1 {
+  // Parameter body schema version; 1 for this contract.
+  uint32 schema_version = 1;
+
+  // Channel stake needed per unit of daily in-quota flow.
+  uint32 channel_stake_multiple = 2;
+  // Protocol fee added to the net compute amount inside and outside the quota,
+  // in basis points. An order freezes both when it is admitted. fee_in_quota_bps
+  // must not exceed fee_over_quota_bps, and neither may be lower than
+  // gateway_fee_bps + validator_fee_bps of the task module's TaskFeeParamsV1. An
+  // update of either parameter set is checked against the current values of the
+  // other and is rejected when it breaks this; raise the fee first, or lower the
+  // parts first.
+  uint32 fee_in_quota_bps = 3;
+  uint32 fee_over_quota_bps = 4;
+  uint32 channel_unbond_days = 5;
+  // Real stake a channel needs for queue tiers 2 and 3.
+  shared.v1.Amount channel_tier2_min_real = 6;
+  shared.v1.Amount channel_tier3_min_real = 7;
+
+  // Governed average stake of one card. It is a fixed amount and never computed
+  // from live stakes.
+  shared.v1.Amount single_card_average_bond = 8;
+  // Gateway and validator stake threshold as a multiple of the average.
+  uint32 operator_threshold_multiple = 9;
+  // At least 14; 21 is the intended value, the same as for validators.
+  uint32 gateway_unbond_days = 10;
+
+  uint32 validator_unbond_days = 11;
+  // Largest delegated total as a multiple of the validator's own stake.
+  uint32 delegation_cap_multiple = 12;
+  uint32 min_commission_bps = 13;
+  uint32 max_commission_bps = 14;
+  // Notice before a commission increase applies.
+  uint32 commission_notice_days = 15;
+
+  // Account that allocates and recalls bootstrap funds.
+  string bootstrap_operator_address = 16;
+  // At most one entry per role, ascending by role.
+  repeated RoleCap bootstrap_role_caps = 17;
+  // Most the bootstrap operator may allocate per UTC day.
+  shared.v1.Amount bootstrap_daily_allocation_cap = 18;
+  // Expired slots returned to the pool per block.
+  uint32 max_bootstrap_expiries_per_block = 19;
+  // Part of a slash paid to the Checker that proved it. Zero pays nothing.
+  uint32 checker_bounty_bps = 20;
+
+  VoteTierParams routine_tier = 21;
+  VoteTierParams high_tier = 22;
+  // Total real stake at which voting moves from equal validator votes to real
+  // stake, once it has been there for stake_voting_activation_days. The change
+  // happens once and is not reversed. While the total is lower again, a proposal also
+  // needs a yes from more than half of the validators.
+  shared.v1.Amount stake_voting_activation_total = 23;
+  // Least voting power of an accepted vote.
+  shared.v1.Amount min_vote_power = 24;
+  // Whether bootstrap funds a slash froze leave their role's cap. False: they
+  // keep taking a part of it, so slashed funds cannot be allocated again.
+  bool frozen_releases_role_cap = 25;
+  // While equal validator votes decide, a proposal also needs a yes from more than
+  // half of the validators that can vote when it is tallied. It has no effect once
+  // stake voting is active.
+  bool validator_votes_need_majority = 26;
+  // Days of 24 hours the total real stake has to stay at or above
+  // stake_voting_activation_total, at the end of every block, before voting moves to
+  // real stake. A lower total starts the count again.
+  uint32 stake_voting_activation_days = 27;
+  // Whether a validator slash is a part of the validator's own stake, unbonding
+  // stake and bootstrap funds only. False: of the delegated stake as well.
+  bool validator_slash_own_stake_only = 28;
+  // Graded gateway penalties, one height per kind of proven fault. An order counts
+  // when its signed earliest_submit_height is at or above the height of the kind;
+  // zero turns the kind off. Outside genesis a height is set or moved with at least
+  // 28800 blocks of notice, and can be cleared at any time.
+  uint64 gateway_fault_double_dispatch_height = 29;
+  // Not below DispatchParamsV1.full_walk_height, and zero while that is.
+  uint64 gateway_fault_draw_height = 30;
+  uint64 gateway_fault_input_mismatch_height = 31;
+  // Part of the gateway's stake, unbonding stake and bootstrap funds taken for its
+  // first penalty and for every later one. Fields 32-35 are positive while one of
+  // 29-31 is; the second part is 10000.
+  uint32 gateway_fault_slash_tier1_bps = 32;
+  uint32 gateway_fault_slash_tier2_bps = 33;
+  // Blocks from the proof to the penalty. The gateway dispatches nothing meanwhile.
+  uint64 gateway_fault_delay_blocks = 34;
+  // What a GPU node is paid for unpaid work, in basis points of its inference fee.
+  // All of these payments together never exceed the coins the penalty took.
+  uint32 gateway_fault_pay_multiple_bps = 35;
+  // Longest time a hold on a gateway penalty lasts before the penalty is withdrawn.
+  // Zero: no limit.
+  uint64 gateway_fault_hold_max_blocks = 36;
+}
+
+// StakebookParamsMetaState is written atomically with StakebookParamsV1.
+message StakebookParamsMetaState {
+  uint64 params_version = 1;
+  uint64 updated_height = 2;
+}

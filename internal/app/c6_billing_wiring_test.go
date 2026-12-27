@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -38,6 +39,14 @@ func TestC6BillingDemotionWiredOnOrderPath(t *testing.T) {
 			t.Fatalf("enabled=%v without allow_off_draw_order: %v", enabled, err)
 		}
 		deps.Config.AllowOffDrawOrder = true
+		// Not on a chain that penalizes a changed order of Workers, nor while that is unknown.
+		for _, set := range []func(){func() { chain.drawFault = 7 }, func() { chain.drawFault, chain.stakeErr = 0, errors.New("down") }} {
+			set()
+			if _, err := newOrderDispatch(context.Background(), deps); (err != nil) != enabled {
+				t.Fatalf("enabled=%v with gateway_fault_draw_height %d, read error %v: %v", enabled, chain.drawFault, chain.stakeErr, err)
+			}
+		}
+		chain.stakeErr = nil
 		od, err := newOrderDispatch(context.Background(), deps)
 		if err != nil {
 			t.Fatal(err)

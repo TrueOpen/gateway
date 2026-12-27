@@ -85,6 +85,9 @@ var (
 	// builder_compensation_account_min_balance: the chain refuses every record it sends, so no new
 	// order is taken and no ticket issued.
 	ErrCompensationBelowMin = errors.New("builder compensation account below its minimum balance")
+	// ErrGatewayStopped is the Keys gate while a penalty stopped this Builder: the chain refuses the
+	// records of orders dispatched after the stop.
+	ErrGatewayStopped = errors.New("a penalty stopped this Builder from dispatching")
 	// ErrDraining refuses new orders and tickets while this Builder drains before a service key
 	// rotation; it comes wrapped in dispatchdraw.ErrNoCapacity, like a pending rotation.
 	ErrDraining = errors.New("Builder is draining: no new work is taken")
@@ -104,6 +107,8 @@ type Params struct {
 	MaxDrawAttempts uint32
 	// FullWalkHeight is full_walk_height, 0 while none is set.
 	FullWalkHeight uint64
+	// DrawFaultHeight is gateway_fault_draw_height of the stakebook module, 0 while none is set.
+	DrawFaultHeight uint64
 }
 
 // ParamsFromChain takes the walk's params from task params dispatch and weights.
@@ -251,7 +256,7 @@ type headRefresher interface {
 type Keys interface {
 	// CheckBuilderKey fails with a *handraise.RotationPendingError while this Builder's own
 	// replacement key is pending, with a *servicekey.RevokedError while its current key is
-	// revoked, with ErrCompensationBelowMin while its compensation account is below the minimum,
+	// revoked, with ErrGatewayStopped while a penalty stopped it, with ErrCompensationBelowMin while its compensation account is below the minimum,
 	// and fails when its current key cannot be confirmed.
 	CheckBuilderKey(ctx context.Context) error
 	// CortexRotation returns the effective height of operator's pending CORTEX key replacement,
@@ -421,7 +426,10 @@ type Dispatcher struct {
 	params atomic.Pointer[Params]
 	// paramsStale is set by ParamsStale.
 	paramsStale atomic.Bool
-	slots       slotBook
+	// followDraw is set once the chain announced a DrawFaultHeight and stays set: Workers are then
+	// asked in the chain's order whatever the switches of DispatchConfig say.
+	followDraw atomic.Bool
+	slots      slotBook
 	// warming is set while a run of warmPools is under way.
 	warming atomic.Bool
 	// v1Pause is the V1 (model, environment class) dispatch pause gate (v1_pause.go); nil: none.
@@ -538,11 +546,25 @@ func New(cfg Config, params Params) (*Dispatcher, error) {
 	return d, nil
 }
 
+func (d *Dispatcher) nonblockingSticky() bool {
+	return d.cfg.Dispatch.EnableNonblockingSticky && !d.followDraw.Load()
+}
+
+func (d *Dispatcher) prefixAffinity() bool {
+	return d.cfg.Dispatch.EnablePrefixAffinity && !d.followDraw.Load()
+}
+
 func (d *Dispatcher) draining() bool { return d.cfg.Draining != nil && d.cfg.Draining() }
 
 // SetParams replaces the walk's params after a params change on chain.
 func (d *Dispatcher) SetParams(p Params) {
 	d.params.Store(&p)
+	if p.DrawFaultHeight != 0 && !d.followDraw.Swap(true) {
+		for _, name := range d.cfg.Dispatch.OffDrawSwitches() {
+			d.log.Error("switch turned off: the chain announced a height from which a changed order of Workers is penalized",
+				"alert", "dispatch_off_draw_switch", "switch", name, "height", p.DrawFaultHeight)
+		}
+	}
 	d.paramsStale.Store(false)
 }
 
@@ -832,7 +854,7 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	case errors.As(err, &rotation):
 		return &inflight.BuilderKeyRotatingError{EffectiveHeight: rotation.EffectiveHeight}
 	case errors.As(err, &revoked):
-	case errors.Is(err, ErrCompensationBelowMin):
+	case errors.Is(err, ErrCompensationBelowMin), errors.Is(err, ErrGatewayStopped):
 		return fmt.Errorf("%w: %v", dispatchdraw.ErrNoCapacity, err)
 	default:
 		return fmt.Errorf("%w: %v", inflight.ErrUnavailable, err)

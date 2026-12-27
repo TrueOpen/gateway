@@ -95,6 +95,9 @@ type orderDispatch struct {
 	params func(context.Context) (orderParams, error)
 	// paramsFailed counts the refreshes of params that failed since the last one that succeeded.
 	paramsFailed int
+	// faults are the gateway fault heights of the last read that succeeded.
+	faults     gatewayFaults
+	readFaults func(context.Context) (gatewayFaults, error)
 	// readSession reads a session from the chain, without the session cache, which would follow
 	// the events of every session another Builder syncs an order of.
 	readSession func(ctx context.Context, sessionID string) (chaincli.SessionState, error)
@@ -240,6 +243,16 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	if on := deps.Config.OffDrawSwitches(); len(on) != 0 && !deps.Config.AllowOffDrawOrder {
 		return nil, fmt.Errorf("%s: Workers would be asked in another order than the chain's draw, and the records can be challenged and penalized; turn it off, or set dispatch.allow_off_draw_order on a test network", strings.Join(on, ", "))
 	}
+	penalties := gatewayPenalties(deps)
+	faults, err := penalties.params(ctx, deps.Log)
+	if on := deps.Config.OffDrawSwitches(); len(on) != 0 {
+		if err != nil {
+			return nil, fmt.Errorf("%s: read whether the chain penalizes a changed order of Workers: %w", strings.Join(on, ", "), err)
+		}
+		if faults.draw != 0 {
+			return nil, fmt.Errorf("%s: the chain penalizes a changed order of Workers from height %d; turn it off", strings.Join(on, ", "), faults.draw)
+		}
+	}
 	for _, name := range deps.Config.OffDrawSwitches() {
 		deps.Log.Warn("this switch makes the Builder ask Workers in another order than the chain's draw; its records can be challenged and penalized",
 			"alert", "dispatch_off_draw_switch", "switch", name)
@@ -272,7 +285,7 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 		return p, nil
 	}
 	var params orderParams
-	err := retryStartupRead(ctx, deps.Log, "task dispatch params", func(ctx context.Context) error {
+	err = retryStartupRead(ctx, deps.Log, "task dispatch params", func(ctx context.Context) error {
 		var err error
 		params, err = od.params(ctx)
 		return err
@@ -280,6 +293,9 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	if err != nil {
 		return nil, err
 	}
+	od.faults = faults
+	od.readFaults = func(ctx context.Context) (gatewayFaults, error) { return penalties.read(ctx) }
+	params.walk.DrawFaultHeight = faults.draw
 	od.Attempts.SetMaxPrerecordTokens(params.maxPrerecordTokens)
 	od.Ledger, err = inflight.NewLedger(deps.Store)
 	if err != nil {
@@ -320,7 +336,9 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 		Account: func(ctx context.Context) (*hubv1.BuilderCompensationAccountState, error) {
 			return deps.HubChain.QueryBuilderCompensationAccount(ctx, deps.BuilderAddress)
 		},
+		Penalty: penalties.penalty(deps.BuilderAddress),
 	})
+	od.Gate.WatchPenalty(faults.on)
 	od.Evidence = dispatchevidence.New(deps.Store, params.evidence)
 	od.Sync, err = buildersync.NewSender(buildersync.SenderConfig{
 		ChainID: deps.ChainID, Builder: deps.BuilderAddress, Signer: deps.Signer, Store: deps.Store, Groups: deps.Direct.Groups,
@@ -436,6 +454,9 @@ func (od *orderDispatch) Start(ctx context.Context) error {
 	if err := od.Gate.Refresh(ctx); err != nil {
 		od.log.Warn("compensation account not read; no order is taken until it is", "err", err)
 	}
+	if err := od.Gate.RefreshPenalty(ctx); err != nil {
+		od.log.Warn("penalty record of this Builder not read; tried again at the next blocks", "err", err)
+	}
 	if err := od.Recorder.Start(ctx); err != nil {
 		return err
 	}
@@ -488,6 +509,13 @@ func (od *orderDispatch) refreshParams(ctx context.Context) {
 		return
 	}
 	od.paramsFailed = 0
+	if faults, err := od.readFaults(readCtx); err != nil {
+		od.log.Warn("gateway fault heights not refreshed; the previous ones stay", "err", err)
+	} else {
+		od.faults = faults
+	}
+	od.Gate.WatchPenalty(od.faults.on)
+	params.walk.DrawFaultHeight = od.faults.draw
 	od.Dispatcher.SetParams(params.walk)
 	od.Recorder.SetParams(params.record)
 	od.Attempts.SetMaxPrerecordTokens(params.maxPrerecordTokens)

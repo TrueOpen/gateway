@@ -289,7 +289,8 @@ dispatch:
   enable_prefix_affinity: false
   # The Builder refuses to start with one of the two above or billing_demotion.enabled on: they
   # change the order Workers are asked in, and the chain can penalize such records. true lets it
-  # start all the same; for test networks only.
+  # start all the same; for test networks only. It never starts with one of them once the chain has
+  # a gateway_fault_draw_height, and turns them off when it sees one while running.
   allow_off_draw_order: false
   quota_estimate:
     enabled: false

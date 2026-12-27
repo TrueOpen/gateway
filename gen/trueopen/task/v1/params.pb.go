@@ -1077,8 +1077,29 @@ type VerificationParamsV1 struct {
 	// receipt after the Task Builders' window, or recorded the order itself.
 	// 0: to the recording Task Builder, as before. 1: to the security fund.
 	UnsubmittedGatewayShareRule uint32 `protobuf:"varint,231,opt,name=unsubmitted_gateway_share_rule,json=unsubmittedGatewayShareRule,proto3" json:"unsubmitted_gateway_share_rule,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// Penalties and pending withdrawals. Fields 232-237 are framed in the params
+	// hash only when at least one of them is set.
+	// Objective faults that go on the Worker's cheat ladder with its confirmed
+	// cheats, as bits: 1 two signed outputs of one task, 2 a ticket both accepted
+	// and rejected, 4 an accepted order without a result. A fault whose bit is not
+	// set keeps its earlier rule. Bit 4 is rejected until gateways prove what they
+	// delivered.
+	ObjectiveFaultLadderKinds uint32 `protobuf:"varint,232,opt,name=objective_fault_ladder_kinds,json=objectiveFaultLadderKinds,proto3" json:"objective_fault_ladder_kinds,omitempty"`
+	// Accepted orders without a result, from at least two gateways, that a GPU node
+	// may have within the window before it is paused. 233-235 are all zero (no
+	// pause) or 234 and 235 are positive.
+	InferTimeoutPauseFree         uint32 `protobuf:"varint,233,opt,name=infer_timeout_pause_free,json=inferTimeoutPauseFree,proto3" json:"infer_timeout_pause_free,omitempty"`
+	InferTimeoutPauseWindowBlocks uint64 `protobuf:"varint,234,opt,name=infer_timeout_pause_window_blocks,json=inferTimeoutPauseWindowBlocks,proto3" json:"infer_timeout_pause_window_blocks,omitempty"`
+	InferTimeoutPauseBlocks       uint64 `protobuf:"varint,235,opt,name=infer_timeout_pause_blocks,json=inferTimeoutPauseBlocks,proto3" json:"infer_timeout_pause_blocks,omitempty"`
+	// Longest time a penalty that nobody decides on holds a withdrawal. A manual
+	// hold then ends with the penalty withdrawn; one that a brake froze or that
+	// failed to execute then holds only its own amount. 0: no limit, and the slash
+	// is computed at execution as before.
+	WithdrawHoldMaxBlocks uint64 `protobuf:"varint,236,opt,name=withdraw_hold_max_blocks,json=withdrawHoldMaxBlocks,proto3" json:"withdraw_hold_max_blocks,omitempty"`
+	// Longest time a penalty of the whole bond holds it. Positive exactly when 236 is.
+	PenaltyLockMaxBlocks uint64 `protobuf:"varint,237,opt,name=penalty_lock_max_blocks,json=penaltyLockMaxBlocks,proto3" json:"penalty_lock_max_blocks,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *VerificationParamsV1) Reset() {
@@ -1971,6 +1992,48 @@ func (x *VerificationParamsV1) GetUnsubmittedGatewayShareRule() uint32 {
 	return 0
 }
 
+func (x *VerificationParamsV1) GetObjectiveFaultLadderKinds() uint32 {
+	if x != nil {
+		return x.ObjectiveFaultLadderKinds
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseFree() uint32 {
+	if x != nil {
+		return x.InferTimeoutPauseFree
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseWindowBlocks() uint64 {
+	if x != nil {
+		return x.InferTimeoutPauseWindowBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseBlocks() uint64 {
+	if x != nil {
+		return x.InferTimeoutPauseBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetWithdrawHoldMaxBlocks() uint64 {
+	if x != nil {
+		return x.WithdrawHoldMaxBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetPenaltyLockMaxBlocks() uint64 {
+	if x != nil {
+		return x.PenaltyLockMaxBlocks
+	}
+	return 0
+}
+
 // EvidenceLimitParamsV1 bounds evidence payloads and supported version catalogs.
 type EvidenceLimitParamsV1 struct {
 	state                                 protoimpl.MessageState `protogen:"open.v1"`
@@ -2493,8 +2556,12 @@ type TaskFeeParamsV1 struct {
 	// basis points of the worker's own bond. Bootstrap funds do not count. A task
 	// above the limit goes to the batch.
 	ImmediateExposureBps uint32 `protobuf:"varint,15,opt,name=immediate_exposure_bps,json=immediateExposureBps,proto3" json:"immediate_exposure_bps,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Blocks between two attempts to read a channel quota that could not be read
+	// when an order was admitted, on the day of the order. 0: no further attempt
+	// and no refund. Framed in the params hash only when set.
+	QuotaRetryIntervalBlocks uint64 `protobuf:"varint,16,opt,name=quota_retry_interval_blocks,json=quotaRetryIntervalBlocks,proto3" json:"quota_retry_interval_blocks,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *TaskFeeParamsV1) Reset() {
@@ -2628,6 +2695,13 @@ func (x *TaskFeeParamsV1) GetImmediateSettlementEnabled() bool {
 func (x *TaskFeeParamsV1) GetImmediateExposureBps() uint32 {
 	if x != nil {
 		return x.ImmediateExposureBps
+	}
+	return 0
+}
+
+func (x *TaskFeeParamsV1) GetQuotaRetryIntervalBlocks() uint64 {
+	if x != nil {
+		return x.QuotaRetryIntervalBlocks
 	}
 	return 0
 }
@@ -3269,7 +3343,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\ak_stake\x18\t \x01(\rR\x06kStake\x127\n" +
 	"\x18candidate_weight_ppm_max\x18\n" +
 	" \x01(\rR\x15candidateWeightPpmMax\x12U\n" +
-	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\xcb>\n" +
+	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\xc2A\n" +
 	"\x14VerificationParamsV1\x12B\n" +
 	"\x1eworker_infer_timeout_slash_bps\x18\x01 \x01(\rR\x1aworkerInferTimeoutSlashBps\x12D\n" +
 	"\x1fresult_reveal_missing_slash_bps\x18\x04 \x01(\rR\x1bresultRevealMissingSlashBps\x125\n" +
@@ -3393,7 +3467,13 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x19escalation_extensions_max\x18\xd6\x01 \x01(\rR\x17escalationExtensionsMax\x12B\n" +
 	"\x1dmaterial_fault_min_references\x18\xd7\x01 \x01(\rR\x1amaterialFaultMinReferences\x12@\n" +
 	"\x1creceipt_worker_window_blocks\x18\xe6\x01 \x01(\x04R\x19receiptWorkerWindowBlocks\x12D\n" +
-	"\x1eunsubmitted_gateway_share_rule\x18\xe7\x01 \x01(\rR\x1bunsubmittedGatewayShareRuleJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
+	"\x1eunsubmitted_gateway_share_rule\x18\xe7\x01 \x01(\rR\x1bunsubmittedGatewayShareRule\x12@\n" +
+	"\x1cobjective_fault_ladder_kinds\x18\xe8\x01 \x01(\rR\x19objectiveFaultLadderKinds\x128\n" +
+	"\x18infer_timeout_pause_free\x18\xe9\x01 \x01(\rR\x15inferTimeoutPauseFree\x12I\n" +
+	"!infer_timeout_pause_window_blocks\x18\xea\x01 \x01(\x04R\x1dinferTimeoutPauseWindowBlocks\x12<\n" +
+	"\x1ainfer_timeout_pause_blocks\x18\xeb\x01 \x01(\x04R\x17inferTimeoutPauseBlocks\x128\n" +
+	"\x18withdraw_hold_max_blocks\x18\xec\x01 \x01(\x04R\x15withdrawHoldMaxBlocks\x126\n" +
+	"\x17penalty_lock_max_blocks\x18\xed\x01 \x01(\x04R\x14penaltyLockMaxBlocksJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
 	"\x15EvidenceLimitParamsV1\x12A\n" +
 	"\x1dmax_evidence_retention_blocks\x18\x02 \x01(\x04R\x1amaxEvidenceRetentionBlocks\x12Y\n" +
 	"*max_infer_evidence_commitments_per_receipt\x18\x03 \x01(\rR%maxInferEvidenceCommitmentsPerReceipt\x12J\n" +
@@ -3437,7 +3517,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x1dstop_sequence_max_total_bytes\x18\x03 \x01(\rR\x19stopSequenceMaxTotalBytes\x12/\n" +
 	"\x14stop_token_max_items\x18\x04 \x01(\rR\x11stopTokenMaxItems\x12\x1a\n" +
 	"\ttop_k_max\x18\x05 \x01(\rR\atopKMax\x12*\n" +
-	"\x11max_output_tokens\x18\x06 \x01(\x04R\x0fmaxOutputTokens\"\xf8\x06\n" +
+	"\x11max_output_tokens\x18\x06 \x01(\x04R\x0fmaxOutputTokens\"\xb7\a\n" +
 	"\x0fTaskFeeParamsV1\x12(\n" +
 	"\x10fee_rule_version\x18\x01 \x01(\x04R\x0efeeRuleVersion\x120\n" +
 	"\x14maintenance_rate_bps\x18\x02 \x01(\rR\x12maintenanceRateBps\x12,\n" +
@@ -3454,7 +3534,8 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x16renewal_window_seconds\x18\f \x01(\x04R\x14renewalWindowSeconds\x12?\n" +
 	"\x12renewal_max_amount\x18\r \x01(\v2\x11.shared.v1.AmountR\x10renewalMaxAmount\x12@\n" +
 	"\x1cimmediate_settlement_enabled\x18\x0e \x01(\bR\x1aimmediateSettlementEnabled\x124\n" +
-	"\x16immediate_exposure_bps\x18\x0f \x01(\rR\x14immediateExposureBps\"\xdb\x05\n" +
+	"\x16immediate_exposure_bps\x18\x0f \x01(\rR\x14immediateExposureBps\x12=\n" +
+	"\x1bquota_retry_interval_blocks\x18\x10 \x01(\x04R\x18quotaRetryIntervalBlocks\"\xdb\x05\n" +
 	"\x11ChallengeParamsV1\x12(\n" +
 	"\x10max_verify_round\x18\x01 \x01(\rR\x0emaxVerifyRound\x124\n" +
 	"\x17max_open_round_per_task\x18\x02 \x01(\rR\x13maxOpenRoundPerTask\x128\n" +

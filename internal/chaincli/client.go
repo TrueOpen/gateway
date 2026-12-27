@@ -39,6 +39,7 @@ import (
 	cmtv1beta1 "cosmossdk.io/api/cosmos/base/tendermint/v1beta1"
 	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/gen/trueopen/hub/v1/hubv1connect"
+	"github.com/TrueOpen/nexus/gen/trueopen/stakebook/v1/stakebookv1connect"
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/gen/trueopen/task/v1/taskv1connect"
 	"github.com/TrueOpen/nexus/internal/config"
@@ -53,6 +54,7 @@ type client struct {
 	// gRPC query/broadcast path (connectrpc over h2c).
 	taskQuery   taskv1connect.QueryClient
 	hubQuery    hubv1connect.QueryClient
+	stakeQuery  stakebookv1connect.QueryClient
 	auth        authQueryClient // cosmos.auth.v1beta1.Query (account_number/sequence)
 	tx          txServiceClient // cosmos.tx.v1beta1.Service (BroadcastTx)
 	latestBlock latestBlockClient
@@ -117,6 +119,7 @@ func New(log *slog.Logger, cfg config.ChainConfig, options ...Option) Client {
 		cfg:         cfg,
 		taskQuery:   tq,
 		hubQuery:    hq,
+		stakeQuery:  stakebookv1connect.NewQueryClient(grpcHTTP, grpcBase, connect.WithGRPC()),
 		auth:        a,
 		tx:          tx,
 		latestBlock: latestBlock,
