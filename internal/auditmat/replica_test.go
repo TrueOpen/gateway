@@ -662,6 +662,7 @@ func TestASlowSourceLeavesTimeForTheOthers(t *testing.T) {
 	if err := n.copyTo(second); err != nil {
 		t.Fatal(err)
 	}
+	before := holder.asked.Load()
 	holder.slow.Store(true)
 	n.run(ReplicaConfig{SourceTime: 100 * time.Millisecond, RetryMin: time.Minute, RetryMax: time.Minute}, third)
 	if err := third.svc.WantReplica(n.rig.task); err != nil {
@@ -677,7 +678,7 @@ func TestASlowSourceLeavesTimeForTheOthers(t *testing.T) {
 	if _, ok := n.record(third); !ok {
 		t.Fatal("a slow holder kept the copy from the next source")
 	}
-	if got := holder.asked.Load(); got != 1 {
+	if got := holder.asked.Load() - before; got != 1 {
 		t.Fatalf("the holder was asked %d times", got)
 	}
 }
