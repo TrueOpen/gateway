@@ -27,8 +27,8 @@ const (
 	OutboxBatchMax    = 256
 	OutboxPeriod      = 200 * time.Millisecond
 	OutboxResendAfter = 10 // blocks without a lock on chain before a resend
-	// OutboxNoCommitmentResend replaces it for a receipt the Worker has not
-	// committed to, which only a task of material_lock_rule 0 accepts.
+	// OutboxNoCommitmentResend replaces it, for a task of material_lock_rule 1,
+	// while the Worker's commitment is missing: the chain refuses the receipt.
 	OutboxNoCommitmentResend = 300
 	CleanupPerPass           = 64
 	// DefaultLifecycleCap is max_audit_lifecycle_blocks' recommended value,

@@ -140,15 +140,15 @@ func (s *Service) attachCommitment(item *taskv1.MaterialReceiptAttestationV1, e 
 	return true, nil
 }
 
-// attestCopy queues the attestation of a copy of a bundle the chain locked
+// copyAttestation is the attestation of a copy of a bundle the chain locked
 // under material_lock_rule 1, so that the chain lists this Task Builder as a
-// holder. The caller holds commitMu.
-func (s *Service) attestCopy(rec Record, lock *taskv1.MaterialLockState) error {
+// holder; nil when there is nothing to attest.
+func (s *Service) copyAttestation(rec Record, lock *taskv1.MaterialLockState) *OutboxEntry {
 	if !lockedByWorker(lock) || HoldsLock(lock, s.cfg.BuilderOperator) {
 		return nil
 	}
-	return s.store.Enqueue(OutboxEntry{TaskID: rec.TaskID, BundleHash: rec.BundleHash, SizeBytes: rec.SizeBytes,
-		LockedAtHeight: rec.ReceivedHeightHint, KeyFingerprint: rec.KeyFingerprint, EnqueuedUnixMs: s.cfg.Now().UnixMilli()})
+	return &OutboxEntry{TaskID: rec.TaskID, BundleHash: rec.BundleHash, SizeBytes: rec.SizeBytes,
+		LockedAtHeight: rec.ReceivedHeightHint, KeyFingerprint: rec.KeyFingerprint, EnqueuedUnixMs: s.cfg.Now().UnixMilli()}
 }
 
 // sweepCommitments drops the commitments of audits that are over.
@@ -238,23 +238,28 @@ func (s *Store) Commitments() ([]Commitment, error) {
 	return out, iter.Error()
 }
 
-// Enqueue appends an outbox entry (synced) unless the bundle has one.
-func (s *Store) Enqueue(entry OutboxEntry) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := s.outbox(0)
+// PutCopy records a copy and, unless entry is nil or the bundle has one, its
+// attestation, in one write.
+func (s *Store) PutCopy(r Record, entry *OutboxEntry) error {
+	value, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		if e.TaskID == entry.TaskID && e.BundleHash == entry.BundleHash {
-			return nil
-		}
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	b := s.db.NewBatch()
 	defer b.Close()
-	if err := s.appendOutbox(b, entry); err != nil {
-		return err
+	_ = b.Set(matKey(r.TaskID, r.BundleHash), value, nil)
+	if entry != nil {
+		entries, err := s.outbox(0)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(entries, func(e OutboxEntry) bool { return e.TaskID == entry.TaskID && e.BundleHash == entry.BundleHash }) {
+			if err := s.appendOutbox(b, *entry); err != nil {
+				return err
+			}
+		}
 	}
 	return b.Commit(pebble.Sync)
 }
