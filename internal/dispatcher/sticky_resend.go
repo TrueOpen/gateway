@@ -38,7 +38,7 @@ func (d *Dispatcher) recheckSticky(ctx context.Context, o *order, session inflig
 	if !samePool(draw.Drawn, st.Members) {
 		return false, d.waitForNextEpoch(ctx, st, "the order sent again draws from another pool than the first round of the sequence")
 	}
-	if d.cfg.Dispatch.EnableNonblockingSticky || d.cfg.Dispatch.EnablePrefixAffinity || d.billingDemotionActive() {
+	if d.nonblockingSticky() || d.prefixAffinity() || d.billingDemotionActive() {
 		return false, nil
 	}
 	if draw.Epoch.StakelessAdmission && !st.StickyApplied {

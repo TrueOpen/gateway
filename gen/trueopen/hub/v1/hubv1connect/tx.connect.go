@@ -106,6 +106,8 @@ const (
 	MsgReplaceBuilderSetProcedure = "/hub.v1.Msg/ReplaceBuilderSet"
 	// MsgRegisterBondFunderProcedure is the fully-qualified name of the Msg's RegisterBondFunder RPC.
 	MsgRegisterBondFunderProcedure = "/hub.v1.Msg/RegisterBondFunder"
+	// MsgUpdateTxPolicyProcedure is the fully-qualified name of the Msg's UpdateTxPolicy RPC.
+	MsgUpdateTxPolicyProcedure = "/hub.v1.Msg/UpdateTxPolicy"
 )
 
 // MsgClient is a client for the hub.v1.Msg service.
@@ -190,6 +192,9 @@ type MsgClient interface {
 	// RegisterBondFunder records an account that funds an operator's bond; signed
 	// by the operator and by the funder.
 	RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error)
+	// UpdateTxPolicy replaces the rules on transaction fees; signed by the
+	// governance authority.
+	UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error)
 }
 
 // NewMsgClient constructs a client for the hub.v1.Msg service. By default, it uses the Connect
@@ -395,6 +400,12 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("RegisterBondFunder")),
 			connect.WithClientOptions(opts...),
 		),
+		updateTxPolicy: connect.NewClient[v1.MsgUpdateTxPolicy, v1.MsgUpdateTxPolicyResponse](
+			httpClient,
+			baseURL+MsgUpdateTxPolicyProcedure,
+			connect.WithSchema(msgMethods.ByName("UpdateTxPolicy")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -432,6 +443,7 @@ type msgClient struct {
 	treasurySpend                  *connect.Client[v1.MsgTreasurySpend, v1.MsgTreasurySpendResponse]
 	replaceBuilderSet              *connect.Client[v1.MsgReplaceBuilderSet, v1.MsgReplaceBuilderSetResponse]
 	registerBondFunder             *connect.Client[v1.MsgRegisterBondFunder, v1.MsgRegisterBondFunderResponse]
+	updateTxPolicy                 *connect.Client[v1.MsgUpdateTxPolicy, v1.MsgUpdateTxPolicyResponse]
 }
 
 // UpdateHubParams calls hub.v1.Msg.UpdateHubParams.
@@ -594,6 +606,11 @@ func (c *msgClient) RegisterBondFunder(ctx context.Context, req *connect.Request
 	return c.registerBondFunder.CallUnary(ctx, req)
 }
 
+// UpdateTxPolicy calls hub.v1.Msg.UpdateTxPolicy.
+func (c *msgClient) UpdateTxPolicy(ctx context.Context, req *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error) {
+	return c.updateTxPolicy.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the hub.v1.Msg service.
 type MsgHandler interface {
 	// UpdateHubParams applies one governance Hub params version.
@@ -676,6 +693,9 @@ type MsgHandler interface {
 	// RegisterBondFunder records an account that funds an operator's bond; signed
 	// by the operator and by the funder.
 	RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error)
+	// UpdateTxPolicy replaces the rules on transaction fees; signed by the
+	// governance authority.
+	UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -877,6 +897,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("RegisterBondFunder")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgUpdateTxPolicyHandler := connect.NewUnaryHandler(
+		MsgUpdateTxPolicyProcedure,
+		svc.UpdateTxPolicy,
+		connect.WithSchema(msgMethods.ByName("UpdateTxPolicy")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/hub.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateHubParamsProcedure:
@@ -943,6 +969,8 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgReplaceBuilderSetHandler.ServeHTTP(w, r)
 		case MsgRegisterBondFunderProcedure:
 			msgRegisterBondFunderHandler.ServeHTTP(w, r)
+		case MsgUpdateTxPolicyProcedure:
+			msgUpdateTxPolicyHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1078,4 +1106,8 @@ func (UnimplementedMsgHandler) ReplaceBuilderSet(context.Context, *connect.Reque
 
 func (UnimplementedMsgHandler) RegisterBondFunder(context.Context, *connect.Request[v1.MsgRegisterBondFunder]) (*connect.Response[v1.MsgRegisterBondFunderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.RegisterBondFunder is not implemented"))
+}
+
+func (UnimplementedMsgHandler) UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.UpdateTxPolicy is not implemented"))
 }

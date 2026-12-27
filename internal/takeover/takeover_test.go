@@ -809,6 +809,7 @@ func TestAdmitNeedsThisBuildersKey(t *testing.T) {
 	}{
 		{&handraise.RotationPendingError{NextNonce: 2, RegisteredHeight: 40, EffectiveHeight: 90}, inflight.ErrBuilderKeyRotating},
 		{dispatcher.ErrCompensationBelowMin, dispatchdraw.ErrNoCapacity},
+		{dispatcher.ErrGatewayStopped, dispatchdraw.ErrNoCapacity},
 		{&servicekey.RevokedError{Nonce: 1, NextNonce: 2, NextEffectiveHeight: 90}, dispatchdraw.ErrNoCapacity},
 		{errors.New("key unreadable"), inflight.ErrUnavailable},
 	} {

@@ -378,7 +378,7 @@ func (m *Manager) checkKey(ctx context.Context) error {
 	case errors.As(err, &rotation):
 		return &inflight.BuilderKeyRotatingError{EffectiveHeight: rotation.EffectiveHeight}
 	case errors.Is(err, handraise.ErrBuilderRotationPending), errors.Is(err, servicekey.ErrRevoked),
-		errors.Is(err, dispatcher.ErrCompensationBelowMin):
+		errors.Is(err, dispatcher.ErrCompensationBelowMin), errors.Is(err, dispatcher.ErrGatewayStopped):
 		return fmt.Errorf("%w: no takeover: %v", dispatchdraw.ErrNoCapacity, err)
 	default:
 		return fmt.Errorf("%w: %v", inflight.ErrUnavailable, err)

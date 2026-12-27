@@ -281,13 +281,13 @@ func (m *Manager) resolve(ctx context.Context, r *record, j job) {
 // or unsettled): a Builder whose rotation is pending takes no new order. A revoked service key
 // ends it as NO_CAPACITY under the same condition but whatever carries the entry: it cannot be
 // signed before a replacement key is current, so the user is sent elsewhere at once instead of
-// the settle being retried every block.
+// the settle being retried every block. A Builder that a penalty stopped is treated the same.
 func (m *Manager) settle(ctx context.Context, r *record, j job) {
 	keyErr := m.cfg.Keys.CheckBuilderKey(ctx)
-	revoked := errors.Is(keyErr, servicekey.ErrRevoked)
+	refused := errors.Is(keyErr, servicekey.ErrRevoked) || errors.Is(keyErr, dispatcher.ErrGatewayStopped)
 	var rotation *handraise.RotationPendingError
 	errors.As(keyErr, &rotation)
-	if keyErr != nil && !revoked && !errors.Is(keyErr, handraise.ErrBuilderRotationPending) {
+	if keyErr != nil && !refused && !errors.Is(keyErr, handraise.ErrBuilderRotationPending) {
 		if errors.Is(keyErr, dispatcher.ErrCompensationBelowMin) {
 			m.log.Warn("takeover dropped: no takeover while this Builder cannot record", "session_id", r.SessionID, "err", keyErr)
 			m.end(ctx, r, codeTaskFailed, false, nil)
@@ -330,8 +330,8 @@ func (m *Manager) settle(ctx context.Context, r *record, j job) {
 		m.end(ctx, r, codeVoided, true, &types.TaskEventDetail{BoundBuilder: state.BoundBuilder})
 		return
 	}
-	if revoked {
-		m.log.Warn("takeover ended: this Builder's service key is revoked, so its entry cannot be signed", "session_id", r.SessionID,
+	if refused {
+		m.log.Warn("takeover ended: this Builder's service key is revoked or a penalty stopped it, so its entry cannot be recorded", "session_id", r.SessionID,
 			"order_sequence", r.Sequence, "err", keyErr)
 		m.end(ctx, r, codeNoCapacity, true, nil)
 		return

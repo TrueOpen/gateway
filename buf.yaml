@@ -16,6 +16,7 @@ lint:
     # services. Their Query service names are fixed by the deployed gRPC ABI.
     - proto/hub
     - proto/task
+    - proto/stakebook
     # shared mirrors Node profile execution types; wire-compatible names
     # must match upstream exactly.
     - proto/shared

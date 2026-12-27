@@ -38,9 +38,11 @@ PACKAGES = {
     # cortex.v1: only the AuditKeyService contract Nexus calls (C4); the Cortex/model-service
     # protos are not Nexus's business.
     "cortex": "github.com/TrueOpen/nexus/gen/trueopen/cortex/v1;cortexv1",
+    # stakebook.v1: only the queries of the stake and the penalties of a gateway.
+    "stakebook": "github.com/TrueOpen/nexus/gen/trueopen/stakebook/v1;stakebookv1",
 }
 # Packages mirrored only in part: the listed files and nothing else.
-ONLY_FILES = {"cortex": {"audit_key.proto"}}
+ONLY_FILES = {"cortex": {"audit_key.proto"}, "stakebook": {"params.proto", "query.proto", "stakebook.proto"}}
 SKIP_FILES = {"shared/v1/rest_encoding.proto"}
 DROP_IMPORTS = {
     "gogoproto/gogo.proto",
