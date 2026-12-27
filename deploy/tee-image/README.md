@@ -113,6 +113,8 @@ needed:
 - `closed`: new orders are refused at once with `NEXUS_INGRESS_NO_CAPACITY: Builder is draining`, so clients go to another
   gateway. An order that no GPU node has accepted yet is refused the same way. Accepted orders are finished, audit material is
   still received and served, and heartbeats go on. Close it before maintenance, wait until nothing is open on chain, then stop the machine.
+- A session bound to this gateway cannot change gateways at once: another one has to take it over on chain first, and the user's
+  order waits for that. A takeover by this gateway that went out on chain before it was closed still gets its order dispatched.
 - Without the attribute the gateway is closed. While the metadata server does not answer, or for any other value, the last
   value stays; after a restart of the machine that is closed.
 - It is open or closed for everybody. A trial with a few accounts only is not possible.
