@@ -102,6 +102,8 @@ type Params struct {
 	MaxRosterBytes uint64
 	// MaxDrawAttempts is max_weighted_draw_attempts_per_selection.
 	MaxDrawAttempts uint32
+	// FullWalkHeight is full_walk_height, 0 while none is set.
+	FullWalkHeight uint64
 }
 
 // ParamsFromChain takes the walk's params from task params dispatch and weights.
@@ -111,6 +113,7 @@ func ParamsFromChain(dispatch *taskv1.DispatchParamsV1, weights *taskv1.Candidat
 		Sticky:          dispatchdraw.StickyParams{MaxOrders: dispatch.GetStickyMaxOrders(), WindowBlocks: dispatch.GetStickyWindowBlocks()},
 		MaxRosterBytes:  dispatch.GetMaxDispatchRosterBytes(),
 		MaxDrawAttempts: weights.GetMaxWeightedDrawAttemptsPerSelection(),
+		FullWalkHeight:  dispatch.GetFullWalkHeight(),
 	}
 	if p.MaxRosterBytes == 0 || p.MaxDrawAttempts == 0 {
 		return Params{}, fmt.Errorf("dispatch params: max_dispatch_roster_bytes %d and max_weighted_draw_attempts_per_selection %d must be set",
@@ -728,6 +731,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st.InputTokens = o.InputTokensAttestation
 		st.Phase, st.FailReason, st.NewRound, st.Resent = phaseDispatching, "", true, true
 		st.Accept, st.AcceptDigest, st.Record = nil, nil, nil
+		if st.WalkFromStart = d.walkFromStart(signed.GetOrder()); st.WalkFromStart && !st.stakeless() {
+			st.Cursor = 0
+		}
 		st.Windows = windows
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
 			existing.st = prev
@@ -746,6 +752,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st := &orderState{
 			SessionID: o.SessionID, Sequence: o.OrderSequence, TaskID: o.TaskID, TaskHash: o.TaskHash,
 			SignedOrder: o.SignedOrder, InputTokens: o.InputTokensAttestation, Phase: phaseDispatching, Windows: windows,
+			WalkFromStart: d.walkFromStart(signed.GetOrder()),
 		}
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
 			return err
@@ -850,8 +857,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 
 // exhaustedRetry is Probe's answer to a retry of a failed sequence that is certain to fail at
 // once: a retry in the epoch and binding generation of the earlier attempts continues their
-// cursor and skip count, so once the cursor passed the order's last member, or the skips
-// max_skips, no member is left before the next epoch draws the order afresh
+// cursor and skip count, or starts at rank 0 again without the members asked (walkFromStart), so
+// once no member is left to ask, or the skips passed max_skips, none is before the next epoch draws
+// the order afresh
 // (*dispatchdraw.EpochExhaustedError naming that epoch's first height). A retry in another epoch,
 // of a session bound elsewhere (a takeover) or since bound again, or whose session cannot be
 // read, is left to the walk.
@@ -864,7 +872,10 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 	st := prev.st
 	failed := st.Phase == phaseFailed && st.Epoch != nil && st.Epoch.Number == epoch.Number
 	binding, stored := roundsBinding(st)
-	bound, members, cursor, skips := st.BoundChangeHeight, uint64(len(st.Members)), uint64(st.Cursor), st.Skips
+	var signed taskv1.SignedOrderV2
+	fromStart := proto.Unmarshal(o.SignedOrder, &signed) == nil && d.walkFromStart(signed.GetOrder())
+	bound, members, cursor, left := st.BoundChangeHeight, uint64(len(st.Members)), uint64(st.Cursor), st.membersLeft(fromStart && !st.stakeless())
+	skips := st.skipped(fromStart)
 	stakeless, pass := st.stakeless(), st.Pass
 	summary := st.skipSummary()
 	prev.mu.Unlock()
@@ -878,7 +889,7 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 	switch maxSkips := d.params.Load().MaxSkips; {
 	case skips > maxSkips:
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, skipsExhausted(skips, maxSkips, summary))
-	case cursor >= members && (!stakeless || pass >= 3):
+	case !left && (!stakeless || pass >= 3):
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, membersExhausted(cursor, members, summary))
 	default:
 		return nil

@@ -172,7 +172,7 @@ func (d *Dispatcher) HandleDispatchAccept(ctx context.Context, from dispatchstre
 	// A Worker serves the input others refused after reading it: each held refusal was not
 	// corroborated, and costs its operator one reject (stored released with the accept).
 	refusers := st.takeHeldRefusers()
-	record, err := buildRecord(d.cfg.ChainID, d.cfg.Builder, st, ticket, a.Hash)
+	record, err := buildRecord(d.cfg.ChainID, d.cfg.Builder, st, ticket, a.Hash, d.cfg.Dispatch.StateWalkRule)
 	if err == nil {
 		st.Record, _, err = signRecord(key, record)
 	}

@@ -119,7 +119,7 @@ func TestRecordVector(t *testing.T) {
 			Ticket: ticketRaw, Hash: ticketHash[:], Rank: wantAttempt.GetRank(), Outcome: wantAttempt.GetOutcome(),
 		}}}},
 	}
-	record, err := buildRecord(want.GetChainId(), want.GetBuilderAddress(), st, &ticket, ticketHash[:])
+	record, err := buildRecord(want.GetChainId(), want.GetBuilderAddress(), st, &ticket, ticketHash[:], false)
 	if err != nil {
 		t.Fatal(err)
 	}

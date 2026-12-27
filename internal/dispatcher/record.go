@@ -18,9 +18,10 @@ import (
 //
 // For an order without a winner (the evidence of a failed order) winner is its last ticket and
 // winnerHash zero32: the record then only shows how each attempt ended.
-func buildRecord(chainID, builder string, st *orderState, winner *taskv1.DispatchTicketV1, winnerHash []byte) (*taskv1.DispatchRecordV1, error) {
+func buildRecord(chainID, builder string, st *orderState, winner *taskv1.DispatchTicketV1, winnerHash []byte, stateRule bool) (*taskv1.DispatchRecordV1, error) {
 	r := &taskv1.DispatchRecordV1{
 		SchemaVersion:           schemaVersion,
+		WalkRule:                walkRule(st, stateRule),
 		ChainId:                 chainID,
 		TaskId:                  mustHex(st.TaskID),
 		TaskHash:                mustHex(st.TaskHash),
