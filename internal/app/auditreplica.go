@@ -35,6 +35,13 @@ func registerAuditReplicas(w *v1Wiring) error {
 	if w.ring == nil {
 		return errors.New("audit_material.replicas_enabled needs the Builder service key")
 	}
+	authorizer := replicaAuthorizer{keys: w.keys, prefix: w.cfg.Identity.Bech32Prefix}
+	if err := authorizer.checkAttestation(w.cfg.AuditMaterial.ReplicasAllowUnattested); err != nil {
+		return err
+	}
+	if authorizer.attested == nil {
+		w.log.Warn("audit material replicas run without checking the attestation of the other Task Builders: every selected one can read the orders it copies")
+	}
 	allowed, err := w.cfg.AuditMaterial.KeyServicePrefixes()
 	if err != nil {
 		return err
@@ -50,7 +57,7 @@ func registerAuditReplicas(w *v1Wiring) error {
 	svc := w.material.svc
 	if err := svc.EnableReplicas(auditmat.ReplicaConfig{
 		Peers:      replicaPeers{chain: hub, download: replicaDownloadClient(pinnedTLSOptions{allowed: allowed})},
-		Authorizer: replicaAuthorizer{keys: w.keys, prefix: w.cfg.Identity.Bech32Prefix},
+		Authorizer: authorizer,
 	}); err != nil {
 		return err
 	}
@@ -101,11 +108,21 @@ func checkAuditKeyOpener(s signer.Signer) error {
 // attested is the place of the attestation check: once Task Builders publish a
 // TEE attestation record, it must refuse an operator without a valid record
 // for exactly this service public key. Nil (no such record exists yet) leaves
-// the registration checks alone in force.
+// the registration checks alone in force, which checkAttestation admits only
+// where the configuration says so.
 type replicaAuthorizer struct {
 	keys     servicekey.Resolver
 	prefix   string
 	attested func(ctx context.Context, operator string, servicePubKey []byte) error
+}
+
+// checkAttestation refuses copies whose recipients' attestation nobody checks,
+// unless allowed by audit_material.replicas_allow_unattested.
+func (a replicaAuthorizer) checkAttestation(allowed bool) error {
+	if a.attested == nil && !allowed {
+		return errors.New("audit_material.replicas_enabled: the attestation of the other Task Builders is not checked, so each of them could read the orders it copies; on a test network set audit_material.replicas_allow_unattested")
+	}
+	return nil
 }
 
 func (a replicaAuthorizer) RecipientKey(ctx context.Context, operator string, nonce uint64) ([]byte, error) {

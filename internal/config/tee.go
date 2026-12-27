@@ -235,6 +235,9 @@ func (c Config) ValidateTEE() error {
 	if c.AuditMaterial.KeyDirAllowNonRAMFS {
 		problems = append(problems, "audit_material.key_dir_allow_non_ramfs must be false in TEE mode")
 	}
+	if c.AuditMaterial.ReplicasAllowUnattested {
+		problems = append(problems, "audit_material.replicas_allow_unattested must be false in TEE mode")
+	}
 	if c.V1.Material.DownloadProxy.AllowInsecureHTTP {
 		problems = append(problems, "v1.material.download_proxy.allow_insecure_http must be false in TEE mode")
 	}
