@@ -551,7 +551,7 @@ func TestReplicaIsRemovedWithTheAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	orphan := replicaTask{TaskID: rec.TaskID, BundleHash: rec.BundleHash}
-	if done, err := second.svc.replicaStep(ctx, second.svc.replicas.Load(), &orphan, 0); err != nil || !done {
+	if done, err := second.svc.replicaStep(ctx, second.svc.replicas.Load(), &orphan, 0, 0); err != nil || !done {
 		t.Fatalf("step on a concluded audit: %v %v", done, err)
 	}
 	if len(second.s3.keys("locked/")) != 0 {
