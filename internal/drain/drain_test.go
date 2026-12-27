@@ -44,6 +44,8 @@ type env struct {
 	c     *Controller
 	// onDraining, when set, is the controller's OnDraining.
 	onDraining func()
+	// closed is the intake switch.
+	closed bool
 }
 
 func newEnv(t *testing.T) *env {
@@ -58,7 +60,7 @@ func (e *env) open() {
 	e.t.Helper()
 	c, err := New(Config{
 		Store: e.store, LocalPubKey: func() string { return e.local }, Holds: func(k string) bool { return e.held[k] },
-		Key: e.key.read, Now: func() time.Time { return e.now }, OnDraining: e.onDraining,
+		Key: e.key.read, Now: func() time.Time { return e.now }, OnDraining: e.onDraining, Closed: func() bool { return e.closed },
 		Sources: Sources{
 			InFlight:  func() (int, *big.Int) { return e.work.orders, big.NewInt(e.work.maxFee) },
 			Records:   func() int { return e.work.records },
@@ -299,4 +301,23 @@ func TestUnreadableDrainStateServes(t *testing.T) {
 			e.check(PhaseDrained)
 		})
 	}
+}
+
+// A closed intake switch refuses new work and outlasts a key rotation, which ends a drain.
+func TestClosedIntakeOutlastsARotation(t *testing.T) {
+	e := newEnv(t)
+	e.closed = true
+	e.work.orders = 1
+	e.check(PhaseDraining)
+	e.work.orders = 0
+	e.begin()
+	e.check(PhaseDrained)
+	e.key.state.ServicePubKey, e.key.state.AuthorizationNonce = newKey, 5
+	e.local, e.held[newKey] = newKey, true
+	e.check(PhaseDrained)
+	if e.c.Requested() || !e.c.Draining() {
+		t.Fatalf("requested %v, draining %v", e.c.Requested(), e.c.Draining())
+	}
+	e.closed = false
+	e.check(PhaseServing)
 }
