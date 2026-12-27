@@ -953,6 +953,16 @@ func (s *defaultSubmitter) txParams() chaincli.TxParams {
 // other transaction pays as before. Caller must hold seqMu.
 func (s *defaultSubmitter) signAndBroadcastFee(ctx context.Context, kind, typeURL string, build func(chaincli.TxParams) ([]byte, error), persist func([]byte) error) (chaincli.TxResult, error) {
 	if !chaincli.ProtocolFeeExempt(typeURL) || !s.chargesFee() {
+		paid := s.txFee(feeProbeGas)
+		res, err := s.signAndBroadcast(ctx, kind, typeURL, build, persist)
+		if err != nil || !chaincli.InsufficientFee(res) {
+			return res, err
+		}
+		// The price may have been raised since it was cached: signed again only at another price.
+		s.expireGasPrice()
+		if s.txFee(feeProbeGas) == paid {
+			return res, nil
+		}
 		return s.signAndBroadcast(ctx, kind, typeURL, build, persist)
 	}
 	s.zeroFee.Store(true)
@@ -965,6 +975,7 @@ func (s *defaultSubmitter) signAndBroadcastFee(ctx context.Context, kind, typeUR
 		return res, err
 	}
 	s.feeFallbacks.Add(1)
+	s.expireGasPrice()
 	if s.log != nil {
 		s.log.Warn("zero-fee protocol transaction refused for its fee; signing it again with the fee",
 			"kind", kind, "type_url", typeURL, "signer", s.signer.Address(), "sequence", s.sequence,
@@ -976,7 +987,17 @@ func (s *defaultSubmitter) signAndBroadcastFee(ctx context.Context, kind, typeUR
 // chargesFee reports whether a transaction would pay a fee at all (the chain's price, or
 // chain.gas_price, above 0, or the fixed fee_amount while the price was never read).
 func (s *defaultSubmitter) chargesFee() bool {
-	return strings.Trim(strings.TrimSpace(s.txFee(1_000_000)), "0") != ""
+	return strings.Trim(strings.TrimSpace(s.txFee(feeProbeGas)), "0") != ""
+}
+
+// feeProbeGas is the gas a fee is computed for to compare prices.
+const feeProbeGas = 1_000_000
+
+// expireGasPrice has the chain's price read again for the next fee.
+func (s *defaultSubmitter) expireGasPrice() {
+	if cache, ok := s.chain.(interface{ ExpireGasPrice() }); ok {
+		cache.ExpireGasPrice()
+	}
 }
 
 // FeeExemptionStats reports how many V1 protocol transactions went out with no fee and how many

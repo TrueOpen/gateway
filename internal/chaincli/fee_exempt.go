@@ -45,3 +45,14 @@ func InsufficientFee(res TxResult) bool {
 	}
 	return res.Codespace == "sdk" || (res.Codespace == "" && strings.Contains(res.RawLog, "insufficient fee"))
 }
+
+// Unpaid reports whether res refuses the fee of a transaction: insufficient fee (sdk code 13) or
+// the signer's balance (sdk code 5), as opposed to a message that ran and failed with the same
+// code. Such a transaction has no effect, in CheckTx as in a block: its messages did not run,
+// nothing was charged and its sequence is unused, so the same messages may be sent again.
+func Unpaid(res TxResult) bool {
+	if strings.Contains(res.RawLog, "failed to execute message") {
+		return false
+	}
+	return InsufficientFee(res) || res.Code == 5 && res.Codespace == "sdk"
+}
