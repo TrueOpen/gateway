@@ -958,8 +958,9 @@ type ChainConfig struct {
 	// never been read and gas_price is empty or 0.
 	GasPrice string `yaml:"gas_price"`
 	// MaxFeeAmount is the most one transaction pays, in fee_denom, whatever price the node reports
-	// (an integer; empty: DefaultMaxFeeAmount). Keep it at or above the largest gas limit in use
-	// (30,000,000) times the chain's minimum gas price.
+	// (an integer). Empty: MaxFeeHeadroom times what the largest transaction costs at the price in
+	// use, at least DefaultMaxFeeAmount. A value set here does not follow the price: keep it well
+	// above MaxTxGas times the chain's minimum gas price.
 	MaxFeeAmount string `yaml:"max_fee_amount"`
 
 	// DeadlineSweep decides whether this Builder actively submits MsgSweepDeadline.
@@ -1004,18 +1005,36 @@ func (c ChainConfig) ValidateHeightPoll() error {
 	return nil
 }
 
-// DefaultMaxFeeAmount is chain.max_fee_amount when it is not set.
-const DefaultMaxFeeAmount = "200000000"
+// The most one transaction pays while chain.max_fee_amount is not set.
+const (
+	// DefaultMaxFeeAmount is its lowest value.
+	DefaultMaxFeeAmount = 200_000_000
+	// MaxTxGas is the most gas one transaction of a Builder asks for.
+	MaxTxGas = 30_000_000
+	// MaxFeeHeadroom is how far the price may rise at once and still be paid.
+	MaxFeeHeadroom = 10
+)
 
-// CapFee returns fee, or max_fee_amount when fee is above it.
-func (c ChainConfig) CapFee(fee string) string {
-	limit := strings.TrimSpace(c.MaxFeeAmount)
-	if limit == "" {
-		limit = DefaultMaxFeeAmount
+// maxFee is the most one transaction pays when price is the price in use (nil: none).
+func (c ChainConfig) maxFee(price *big.Rat) *big.Int {
+	if limit, ok := new(big.Int).SetString(strings.TrimSpace(c.MaxFeeAmount), 10); ok {
+		return limit
 	}
+	most := big.NewInt(DefaultMaxFeeAmount)
+	if price != nil {
+		fee := new(big.Rat).Mul(price, new(big.Rat).SetInt64(MaxTxGas*MaxFeeHeadroom))
+		if derived := new(big.Int).Quo(fee.Num(), fee.Denom()); derived.Cmp(most) > 0 {
+			most = derived
+		}
+	}
+	return most
+}
+
+// CapFee returns fee, or the most a transaction pays when fee is above it. price is the price in
+// use, which the node's latest answer is measured against (nil: none).
+func (c ChainConfig) CapFee(fee string, price *big.Rat) string {
 	amount, ok := new(big.Int).SetString(strings.TrimSpace(fee), 10)
-	most, valid := new(big.Int).SetString(limit, 10)
-	if ok && valid && amount.Cmp(most) > 0 {
+	if most := c.maxFee(price); ok && amount.Cmp(most) > 0 {
 		return most.String()
 	}
 	return fee

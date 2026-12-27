@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"log/slog"
 	"strings"
 	"time"
@@ -175,26 +176,34 @@ func (s *defaultSubmitter) withGas(p chaincli.TxParams, gasLimit uint64) chaincl
 
 // txFee is the fee of a transaction with gasLimit: gasLimit × max(chain.gas_price, the node's
 // minimum gas price), 0 when that is 0 (I3 item 2: V1 transactions paid the fixed fee_amount on
-// a chain whose price is 0), never above chain.max_fee_amount. The node's price is cached by the chain client (a minute). "0" while
-// signAndBroadcastFee signs a V1 protocol transaction the chain may exempt.
+// a chain whose price is 0), never above the maximum (capFee). The node's price is cached by the
+// chain client (a minute). "0" while signAndBroadcastFee signs a V1 protocol transaction the chain
+// may exempt.
 func (s *defaultSubmitter) txFee(gasLimit uint64) string {
 	if s.zeroFee.Load() {
 		return "0"
 	}
 	if pricer, ok := s.chain.(chaincli.ChainGasPricer); ok {
 		price, known := pricer.ChainGasPrice(context.Background(), s.chainCfg.FeeDenom)
-		return s.capFee(gasLimit, s.chainCfg.TxFeeAt(gasLimit, price, known))
+		return s.capFee(gasLimit, s.chainCfg.TxFeeAt(gasLimit, price, known), price)
 	}
-	return s.capFee(gasLimit, s.chainCfg.TxFee(gasLimit))
+	return s.capFee(gasLimit, s.chainCfg.TxFee(gasLimit), nil)
 }
 
-// capFee is fee, or chain.max_fee_amount when that is less: the price comes from the node, the
-// most a transaction pays does not.
-func (s *defaultSubmitter) capFee(gasLimit uint64, fee string) string {
-	capped := s.chainCfg.CapFee(fee)
+// capFee is fee, or the most a transaction pays when that is less: the price comes from the node,
+// so a sudden jump of it is not followed. Without chain.max_fee_amount the maximum goes by the
+// price in use, which follows the node's while it rises at most config.MaxFeeHeadroom times at once.
+func (s *defaultSubmitter) capFee(gasLimit uint64, fee string, price *big.Rat) string {
+	inUse := s.feePrice.Load()
+	if price != nil && price.Sign() > 0 &&
+		(inUse == nil || price.Cmp(new(big.Rat).Mul(inUse, big.NewRat(config.MaxFeeHeadroom, 1))) <= 0) {
+		inUse = price
+		s.feePrice.Store(price)
+	}
+	capped := s.chainCfg.CapFee(fee, inUse)
 	if capped != fee && s.log != nil {
-		s.log.Error("transaction fee is above chain.max_fee_amount; paying the maximum, which the chain may refuse",
-			"gas_limit", gasLimit, "fee", fee, "max_fee_amount", capped)
+		s.log.Error("transaction fee is above the maximum; paying the maximum, which the chain may refuse (set chain.max_fee_amount if the price is right)",
+			"gas_limit", gasLimit, "fee", fee, "maximum", capped)
 	}
 	return capped
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,6 +130,8 @@ type defaultSubmitter struct {
 	// feeExempt counts the V1 protocol transactions signed with no fee and those the chain
 	// refused for their fee and that went out again paying (feeFallbacks).
 	feeExempt, feeFallbacks atomic.Uint64
+	// feePrice is the last chain price the fee maximum went by (capFee).
+	feePrice atomic.Pointer[big.Rat]
 }
 
 // newDefaultSubmitter is the unsigned skeleton submitter (default of coordinator.New).

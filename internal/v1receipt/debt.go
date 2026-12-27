@@ -467,6 +467,7 @@ func (s *Service) sendAttestBatch(ctx context.Context, debts []*debtRecord, h ui
 				d.TxHash = ""
 				d.TxFailures++
 				d.Isolate = len(debts) > 1 && !chaincli.Unpaid(res)
+				d.NotBefore = h + backoff(d.TxFailures)
 				s.persistDebt(d)
 			}
 		}

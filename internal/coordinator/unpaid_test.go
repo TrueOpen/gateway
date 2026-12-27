@@ -57,13 +57,28 @@ func TestRefusedFeeIsPaidAtThePriceReadAgain(t *testing.T) {
 	}
 }
 
-// Whatever price the node reports, a transaction pays at most chain.max_fee_amount.
+// The maximum follows the price up to ten times at once; a price that jumps further is not paid,
+// and none is above chain.max_fee_amount.
 func TestFeeIsNeverAboveTheMaximum(t *testing.T) {
-	chain := newFeeChain(big.NewRat(1_000_000, 1))
+	chain := newFeeChain(new(big.Rat))
 	sub, _ := feeSubmitter(t, chain)
-	if fee := sub.txFee(1_000_000); fee != "200000000" {
-		t.Fatalf("fee %s, want the default maximum", fee)
+	for _, step := range []struct {
+		price *big.Rat
+		want  string
+	}{
+		{new(big.Rat), "0"},
+		{big.NewRat(21, 4), "157500000"},
+		{big.NewRat(105, 2), "1575000000"},
+		{big.NewRat(1_000_000, 1), "15750000000"},
+		{big.NewRat(525, 1), "15750000000"},
+		{big.NewRat(5_250, 1), "157500000000"},
+	} {
+		chain.price = step.price
+		if fee := sub.txFee(30_000_000); fee != step.want {
+			t.Fatalf("price %s: fee %s, want %s", step.price, fee, step.want)
+		}
 	}
+	chain.price = big.NewRat(1_000_000, 1)
 	sub.chainCfg.MaxFeeAmount = "700"
 	if fee := sub.txFee(1_000_000); fee != "700" {
 		t.Fatalf("fee %s, want 700", fee)
