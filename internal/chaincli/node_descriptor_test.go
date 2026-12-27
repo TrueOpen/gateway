@@ -18,7 +18,7 @@ import (
 // Moving to a new wire release means re-running the tool, regenerating, and updating this value.
 func TestNodeMirrorDescriptorFingerprint(t *testing.T) {
 	got, summary := protofingerprint.Descriptor("hub/v1/", "shared/v1/", "task/v1/")
-	const want = "b806af68154cf600ad78176bb01ef89472f4be7d7b838893829fc7b61fa8200d"
+	const want = "07e5af3955712bbf1ac4271b21845b0e7a09dc56919f5031ead8668a011792cc"
 	if got != want {
 		t.Fatalf("Node mirror descriptor fingerprint = %s, want %s (messages=%d enums=%d methods=%d)", got, want, summary.Messages, summary.Enums, summary.Methods)
 	}
@@ -507,6 +507,7 @@ func assertServiceEndpointKindValues(t *testing.T) {
 		// Worker-side kinds of the anchor audit; a Builder descriptor never carries them.
 		4: "SERVICE_ENDPOINT_KIND_ANCHOR_DA",
 		5: "SERVICE_ENDPOINT_KIND_ANCHOR_RELAY",
+		6: "SERVICE_ENDPOINT_KIND_WORKER_MATERIAL",
 	}
 	if enum.Values().Len() != len(want) {
 		t.Fatalf("ServiceEndpointKind has %d values, want the closed set of %d", enum.Values().Len(), len(want))

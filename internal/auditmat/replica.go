@@ -76,6 +76,12 @@ type ReplicaConfig struct {
 	MemoryBytes uint64
 	// Parallel bounds the copies in progress (4).
 	Parallel int
+	// PerSource bounds the copies one source serves at a time (half of
+	// Parallel, at least 1), so that a slow source leaves room for the others.
+	PerSource int
+	// SourceTime bounds one attempt at one source, plus one second per MiB
+	// (30 s).
+	SourceTime time.Duration
 	// RetryMin and RetryMax bound the doubling wait between attempts of one
 	// task (2 s, 60 s); a task is tried until its audit is over.
 	RetryMin, RetryMax time.Duration
@@ -87,7 +93,8 @@ const (
 	// queued (they are still copied when a Verifier asks later).
 	maxPendingReplicas = 20_000
 	replicaTick        = 500 * time.Millisecond
-	// A copy is given replicaTimeBase plus one second per MiB.
+	// The own storage is given replicaTimeBase plus one second per MiB for
+	// looking for the envelope, and again for keeping the copy.
 	replicaTimeBase = 60 * time.Second
 )
 
@@ -115,7 +122,34 @@ type replicaPlane struct {
 
 	mu      sync.Mutex
 	pending map[string]*replicaEntry
+	busy    map[string]int // copies in progress per source
 	wake    chan struct{}
+}
+
+// errSourceBusy: the source already serves PerSource copies to this Task Builder.
+var errSourceBusy = errors.New("this source already serves other copies")
+
+// takeSource reserves one of the source's PerSource places.
+func (p *replicaPlane) takeSource(source string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.busy[source] >= p.cfg.PerSource {
+		return false
+	}
+	p.busy[source]++
+	return true
+}
+
+func (p *replicaPlane) releaseSource(source string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.busy[source]--; p.busy[source] <= 0 {
+		delete(p.busy, source)
+	}
+}
+
+func withSize(base time.Duration, size uint64) time.Duration {
+	return base + time.Duration(size>>20)*time.Second
 }
 
 // EnableReplicas turns the replica plane on: this Task Builder copies the
@@ -132,13 +166,19 @@ func (s *Service) EnableReplicas(cfg ReplicaConfig) error {
 	if cfg.Parallel <= 0 {
 		cfg.Parallel = 4
 	}
+	if cfg.PerSource <= 0 {
+		cfg.PerSource = max(1, cfg.Parallel/2)
+	}
+	if cfg.SourceTime <= 0 {
+		cfg.SourceTime = 30 * time.Second
+	}
 	if cfg.RetryMin <= 0 {
 		cfg.RetryMin = 2 * time.Second
 	}
 	if cfg.RetryMax < cfg.RetryMin {
 		cfg.RetryMax = max(time.Minute, cfg.RetryMin)
 	}
-	p := &replicaPlane{cfg: cfg, budget: newMemoryBudget(int64(min(cfg.MemoryBytes, 1<<62))), pending: map[string]*replicaEntry{}, wake: make(chan struct{}, 1)}
+	p := &replicaPlane{cfg: cfg, budget: newMemoryBudget(int64(min(cfg.MemoryBytes, 1<<62))), pending: map[string]*replicaEntry{}, busy: map[string]int{}, wake: make(chan struct{}, 1)}
 	tasks, err := s.store.ReplicaTasks()
 	if err != nil {
 		return err
@@ -155,8 +195,11 @@ func (s *Service) ReplicasEnabled() bool { return s.replicas.Load() != nil }
 
 // WantReplica queues a task whose material the chain locked. It is durable
 // and quick; whether this Task Builder is selected for the task, and whether it
-// already has the material, is settled by the loop.
-func (s *Service) WantReplica(taskID []byte) error {
+// already has the material, is settled by the loop. A task already queued is
+// tried again at once: the chain may have locked another bundle.
+func (s *Service) WantReplica(taskID []byte) error { return s.wantReplica(taskID, true) }
+
+func (s *Service) wantReplica(taskID []byte, locked bool) error {
 	p := s.replicas.Load()
 	if p == nil || len(taskID) != 32 {
 		return nil
@@ -165,6 +208,9 @@ func (s *Service) WantReplica(taskID []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if e, ok := p.pending[th]; ok {
+		if !locked {
+			return nil // its next attempt is already set
+		}
 		if e.running {
 			e.again = true
 		} else {
@@ -186,9 +232,11 @@ func (s *Service) WantReplica(taskID []byte) error {
 	return nil
 }
 
-// queueReplica is WantReplica on a request path: a failure is only logged.
+// queueReplica queues a task somebody asked for. A task already queued keeps
+// its wait: a request brings no news, and Task Builders without a copy that ask
+// each other must not cancel each other's wait. A failure is only logged.
 func (s *Service) queueReplica(taskID []byte) {
-	if err := s.WantReplica(taskID); err != nil {
+	if err := s.wantReplica(taskID, false); err != nil {
 		s.log.Warn("audit replica not queued", "task", taskHex(taskID), "error", err)
 	}
 }
@@ -262,11 +310,13 @@ func (p *replicaPlane) due(now time.Time) []string {
 func (s *Service) replicaAttempt(ctx context.Context, p *replicaPlane, th string, lifecycleCap uint64) {
 	p.mu.Lock()
 	e := p.pending[th]
-	p.mu.Unlock()
 	if e == nil {
+		p.mu.Unlock()
 		return
 	}
-	done, err := s.replicaStep(ctx, p, &e.task, lifecycleCap)
+	attempt := e.attempts
+	p.mu.Unlock()
+	done, err := s.replicaStep(ctx, p, &e.task, attempt, lifecycleCap)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e.running = false
@@ -293,8 +343,8 @@ func (s *Service) replicaAttempt(ctx context.Context, p *replicaPlane, th string
 
 // replicaStep settles one queued task: done when its audit no longer needs a
 // copy, when this Task Builder is not selected for it, or when the locked
-// material is recorded here.
-func (s *Service) replicaStep(ctx context.Context, p *replicaPlane, t *replicaTask, lifecycleCap uint64) (bool, error) {
+// material is recorded here. attempt counts the failed attempts before this one.
+func (s *Service) replicaStep(ctx context.Context, p *replicaPlane, t *replicaTask, attempt int, lifecycleCap uint64) (bool, error) {
 	id, err := hex.DecodeString(t.TaskID)
 	if err != nil || len(id) != 32 {
 		return true, nil
@@ -342,33 +392,43 @@ func (s *Service) replicaStep(ctx context.Context, p *replicaPlane, t *replicaTa
 		return false, err
 	}
 	defer p.budget.release(weight)
-	cctx, cancel := context.WithTimeout(ctx, replicaTimeBase+time.Duration(lock.GetSizeBytes()>>20)*time.Second)
-	defer cancel()
-	return true, s.copyReplica(cctx, p, id, view, builders)
+	return true, s.copyReplica(ctx, p, id, view, builders, attempt)
 }
 
 // copyReplica gets the envelope and the key of the locked material and records
 // them. The envelope already in this Task Builder's own bucket is used first.
-func (s *Service) copyReplica(ctx context.Context, p *replicaPlane, taskID []byte, view *taskv1.V1AuditMaterialViewV1, builders []string) error {
+//
+// The first attempt starts at the holder and each later one at the next Task
+// Builder. Every source has its own time limit and a bounded number of places,
+// so one that answers slowly keeps neither this copy nor the others from the
+// remaining sources.
+func (s *Service) copyReplica(ctx context.Context, p *replicaPlane, taskID []byte, view *taskv1.V1AuditMaterialViewV1, builders []string, attempt int) error {
 	lock := view.GetMaterial()
 	if lock.GetSizeBytes() == 0 || lock.GetSizeBytes() > s.cfg.MaxBundleBytes {
 		return fmt.Errorf("locked size %d is outside this Task Builder's max_bundle_bytes", lock.GetSizeBytes())
 	}
-	dc, version, envelope := s.ownLockedObject(ctx, taskID, lock)
+	own, cancel := context.WithTimeout(ctx, withSize(replicaTimeBase, lock.GetSizeBytes()))
+	dc, version, envelope := s.ownLockedObject(own, taskID, lock)
+	cancel()
 	defer auditmaterial.ZeroBytes(envelope)
 	holder := lock.GetHolderBuilder()
-	sources := []string{holder}
-	for _, b := range builders {
-		if b != holder {
+	var sources []string
+	for _, b := range append([]string{holder}, builders...) {
+		if b != "" && b != s.cfg.BuilderOperator && !slices.Contains(sources, b) {
 			sources = append(sources, b)
 		}
 	}
 	var errs []error
-	for _, source := range sources {
-		if source == "" || source == s.cfg.BuilderOperator {
+	for i := range sources {
+		source := sources[(attempt+i)%len(sources)]
+		if !p.takeSource(source) {
+			errs = append(errs, fmt.Errorf("%s: %w", source, errSourceBusy))
 			continue
 		}
-		key, target, body, err := s.askReplica(ctx, p, source, taskID, lock, envelope == nil)
+		sctx, cancel := context.WithTimeout(ctx, withSize(p.cfg.SourceTime, lock.GetSizeBytes()))
+		key, target, body, err := s.askReplica(sctx, p, source, taskID, lock, envelope == nil)
+		cancel()
+		p.releaseSource(source)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", source, err))
 			if ctx.Err() != nil {
@@ -379,7 +439,9 @@ func (s *Service) copyReplica(ctx context.Context, p *replicaPlane, taskID []byt
 		if envelope == nil {
 			envelope = body
 		}
-		err = s.keepReplica(ctx, taskID, view, dc, version, envelope, key, target)
+		keep, cancel := context.WithTimeout(ctx, withSize(replicaTimeBase, lock.GetSizeBytes()))
+		err = s.keepReplica(keep, taskID, view, dc, version, envelope, key, target)
+		cancel()
 		key.Zero()
 		if err == nil {
 			s.log.Info("audit material copied from another Task Builder", "task", taskHex(taskID), "source", source, "bytes", len(envelope))

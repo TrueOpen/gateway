@@ -84,8 +84,11 @@ type MsgRegisterModelProfileResponse struct {
 	IdempotentReplay    bool                   `protobuf:"varint,4,opt,name=idempotent_replay,json=idempotentReplay,proto3" json:"idempotent_replay,omitempty"`
 	RegisteredHeight    uint64                 `protobuf:"varint,5,opt,name=registered_height,json=registeredHeight,proto3" json:"registered_height,omitempty"`
 	RegistrationFeePaid *v1.Amount             `protobuf:"bytes,6,opt,name=registration_fee_paid,json=registrationFeePaid,proto3" json:"registration_fee_paid,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Refundable deposit taken with the first profile of a model; zero for a later
+	// version.
+	RegistrationDepositPaid *v1.Amount `protobuf:"bytes,7,opt,name=registration_deposit_paid,json=registrationDepositPaid,proto3" json:"registration_deposit_paid,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *MsgRegisterModelProfileResponse) Reset() {
@@ -156,6 +159,13 @@ func (x *MsgRegisterModelProfileResponse) GetRegisteredHeight() uint64 {
 func (x *MsgRegisterModelProfileResponse) GetRegistrationFeePaid() *v1.Amount {
 	if x != nil {
 		return x.RegistrationFeePaid
+	}
+	return nil
+}
+
+func (x *MsgRegisterModelProfileResponse) GetRegistrationDepositPaid() *v1.Amount {
+	if x != nil {
+		return x.RegistrationDepositPaid
 	}
 	return nil
 }
@@ -251,25 +261,333 @@ func (*MsgSetModelAuditConfigResponse) Descriptor() ([]byte, []int) {
 	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{3}
 }
 
+// MsgRefundModelRegistrationDeposit pays the whole registration deposit of one
+// model back to its proposer, once. It is accepted when the model is ACTIVE or
+// DELISTED and has been so for EconomicsParamsV1.model_deposit_hold_seconds without
+// interruption (ModelState.status_since_time), at the parameter value of the time
+// of the message. The model itself does not change.
+type MsgRefundModelRegistrationDeposit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ModelState.proposer_address.
+	ProposerAddress string `protobuf:"bytes,1,opt,name=proposer_address,json=proposerAddress,proto3" json:"proposer_address,omitempty"`
+	ModelId         []byte `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *MsgRefundModelRegistrationDeposit) Reset() {
+	*x = MsgRefundModelRegistrationDeposit{}
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MsgRefundModelRegistrationDeposit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MsgRefundModelRegistrationDeposit) ProtoMessage() {}
+
+func (x *MsgRefundModelRegistrationDeposit) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MsgRefundModelRegistrationDeposit.ProtoReflect.Descriptor instead.
+func (*MsgRefundModelRegistrationDeposit) Descriptor() ([]byte, []int) {
+	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *MsgRefundModelRegistrationDeposit) GetProposerAddress() string {
+	if x != nil {
+		return x.ProposerAddress
+	}
+	return ""
+}
+
+func (x *MsgRefundModelRegistrationDeposit) GetModelId() []byte {
+	if x != nil {
+		return x.ModelId
+	}
+	return nil
+}
+
+// MsgRefundModelRegistrationDepositResponse returns the paid amount.
+type MsgRefundModelRegistrationDepositResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Amount        *v1.Amount             `protobuf:"bytes,1,opt,name=amount,proto3" json:"amount,omitempty"`
+	Status        v1.MutationStatusV1    `protobuf:"varint,2,opt,name=status,proto3,enum=shared.v1.MutationStatusV1" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MsgRefundModelRegistrationDepositResponse) Reset() {
+	*x = MsgRefundModelRegistrationDepositResponse{}
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MsgRefundModelRegistrationDepositResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MsgRefundModelRegistrationDepositResponse) ProtoMessage() {}
+
+func (x *MsgRefundModelRegistrationDepositResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MsgRefundModelRegistrationDepositResponse.ProtoReflect.Descriptor instead.
+func (*MsgRefundModelRegistrationDepositResponse) Descriptor() ([]byte, []int) {
+	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *MsgRefundModelRegistrationDepositResponse) GetAmount() *v1.Amount {
+	if x != nil {
+		return x.Amount
+	}
+	return nil
+}
+
+func (x *MsgRefundModelRegistrationDepositResponse) GetStatus() v1.MutationStatusV1 {
+	if x != nil {
+		return x.Status
+	}
+	return v1.MutationStatusV1(0)
+}
+
+// MsgDelistModel delists a model its own proposer registered, so that a model
+// nobody supports does not keep the deposit forever. It is accepted only while the
+// model is REGISTERED: nodes and users of an ACTIVE model are not cut off, and a
+// frozen model is left to governance. It is final, as every DELISTED status; it
+// blocks nobody else, because model_id contains the proposer address.
+//
+// Delisting only stops new orders. An order accepted before it runs, is checked and
+// settles as if the model were still registered: whether a node may serve or check
+// it is judged by the support declarations and status at the time the order was
+// accepted. The support declarations of the model are removed only after its last
+// accepted order is final.
+// EventModelStateChanged reports it with MODEL_STATUS_SOURCE_PROPOSER.
+type MsgDelistModel struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ModelState.proposer_address.
+	ProposerAddress string `protobuf:"bytes,1,opt,name=proposer_address,json=proposerAddress,proto3" json:"proposer_address,omitempty"`
+	ModelId         []byte `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *MsgDelistModel) Reset() {
+	*x = MsgDelistModel{}
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MsgDelistModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MsgDelistModel) ProtoMessage() {}
+
+func (x *MsgDelistModel) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MsgDelistModel.ProtoReflect.Descriptor instead.
+func (*MsgDelistModel) Descriptor() ([]byte, []int) {
+	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MsgDelistModel) GetProposerAddress() string {
+	if x != nil {
+		return x.ProposerAddress
+	}
+	return ""
+}
+
+func (x *MsgDelistModel) GetModelId() []byte {
+	if x != nil {
+		return x.ModelId
+	}
+	return nil
+}
+
+// MsgDelistModelResponse returns when the deposit can be refunded.
+type MsgDelistModelResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// UNIX seconds, at the current parameter value.
+	DepositRefundableTime uint64              `protobuf:"varint,1,opt,name=deposit_refundable_time,json=depositRefundableTime,proto3" json:"deposit_refundable_time,omitempty"`
+	Status                v1.MutationStatusV1 `protobuf:"varint,2,opt,name=status,proto3,enum=shared.v1.MutationStatusV1" json:"status,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *MsgDelistModelResponse) Reset() {
+	*x = MsgDelistModelResponse{}
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MsgDelistModelResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MsgDelistModelResponse) ProtoMessage() {}
+
+func (x *MsgDelistModelResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MsgDelistModelResponse.ProtoReflect.Descriptor instead.
+func (*MsgDelistModelResponse) Descriptor() ([]byte, []int) {
+	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *MsgDelistModelResponse) GetDepositRefundableTime() uint64 {
+	if x != nil {
+		return x.DepositRefundableTime
+	}
+	return 0
+}
+
+func (x *MsgDelistModelResponse) GetStatus() v1.MutationStatusV1 {
+	if x != nil {
+		return x.Status
+	}
+	return v1.MutationStatusV1(0)
+}
+
+// EventModelRegistrationDepositRefunded is emitted once per refund.
+type EventModelRegistrationDepositRefunded struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ModelId         []byte                 `protobuf:"bytes,1,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	ProposerAddress string                 `protobuf:"bytes,2,opt,name=proposer_address,json=proposerAddress,proto3" json:"proposer_address,omitempty"`
+	Amount          *v1.Amount             `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *EventModelRegistrationDepositRefunded) Reset() {
+	*x = EventModelRegistrationDepositRefunded{}
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventModelRegistrationDepositRefunded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventModelRegistrationDepositRefunded) ProtoMessage() {}
+
+func (x *EventModelRegistrationDepositRefunded) ProtoReflect() protoreflect.Message {
+	mi := &file_hub_v1_msg_model_profile_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventModelRegistrationDepositRefunded.ProtoReflect.Descriptor instead.
+func (*EventModelRegistrationDepositRefunded) Descriptor() ([]byte, []int) {
+	return file_hub_v1_msg_model_profile_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *EventModelRegistrationDepositRefunded) GetModelId() []byte {
+	if x != nil {
+		return x.ModelId
+	}
+	return nil
+}
+
+func (x *EventModelRegistrationDepositRefunded) GetProposerAddress() string {
+	if x != nil {
+		return x.ProposerAddress
+	}
+	return ""
+}
+
+func (x *EventModelRegistrationDepositRefunded) GetAmount() *v1.Amount {
+	if x != nil {
+		return x.Amount
+	}
+	return nil
+}
+
 var File_hub_v1_msg_model_profile_proto protoreflect.FileDescriptor
 
 const file_hub_v1_msg_model_profile_proto_rawDesc = "" +
 	"\n" +
-	"\x1ehub/v1/msg_model_profile.proto\x12\x06hub.v1\x1a hub/v1/model_profile_state.proto\x1a\x16shared/v1/amount.proto\x1a\x1dshared/v1/model_profile.proto\"\x81\x01\n" +
+	"\x1ehub/v1/msg_model_profile.proto\x12\x06hub.v1\x1a hub/v1/model_profile_state.proto\x1a\x16shared/v1/amount.proto\x1a\x16shared/v1/common.proto\x1a\x1dshared/v1/model_profile.proto\"\x81\x01\n" +
 	"\x17MsgRegisterModelProfile\x12)\n" +
 	"\x10proposer_address\x18\x01 \x01(\tR\x0fproposerAddress\x12;\n" +
-	"\aprofile\x18\x02 \x01(\v2!.shared.v1.ModelProfileProjectionR\aprofile\"\xb7\x02\n" +
+	"\aprofile\x18\x02 \x01(\v2!.shared.v1.ModelProfileProjectionR\aprofile\"\x86\x03\n" +
 	"\x1fMsgRegisterModelProfileResponse\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\fR\amodelId\x12'\n" +
 	"\x0fprofile_version\x18\x02 \x01(\rR\x0eprofileVersion\x12/\n" +
 	"\x13registration_digest\x18\x03 \x01(\fR\x12registrationDigest\x12+\n" +
 	"\x11idempotent_replay\x18\x04 \x01(\bR\x10idempotentReplay\x12+\n" +
 	"\x11registered_height\x18\x05 \x01(\x04R\x10registeredHeight\x12E\n" +
-	"\x15registration_fee_paid\x18\x06 \x01(\v2\x11.shared.v1.AmountR\x13registrationFeePaid\"m\n" +
+	"\x15registration_fee_paid\x18\x06 \x01(\v2\x11.shared.v1.AmountR\x13registrationFeePaid\x12M\n" +
+	"\x19registration_deposit_paid\x18\a \x01(\v2\x11.shared.v1.AmountR\x17registrationDepositPaid\"m\n" +
 	"\x16MsgSetModelAuditConfig\x125\n" +
 	"\x06config\x18\x01 \x01(\v2\x1d.hub.v1.ModelAuditConfigStateR\x06config\x12\x1c\n" +
 	"\tauthority\x18\x02 \x01(\tR\tauthority\" \n" +
-	"\x1eMsgSetModelAuditConfigResponseB5Z3github.com/TrueOpen/nexus/gen/trueopen/hub/v1;hubv1b\x06proto3"
+	"\x1eMsgSetModelAuditConfigResponse\"i\n" +
+	"!MsgRefundModelRegistrationDeposit\x12)\n" +
+	"\x10proposer_address\x18\x01 \x01(\tR\x0fproposerAddress\x12\x19\n" +
+	"\bmodel_id\x18\x02 \x01(\fR\amodelId\"\x8b\x01\n" +
+	")MsgRefundModelRegistrationDepositResponse\x12)\n" +
+	"\x06amount\x18\x01 \x01(\v2\x11.shared.v1.AmountR\x06amount\x123\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x1b.shared.v1.MutationStatusV1R\x06status\"V\n" +
+	"\x0eMsgDelistModel\x12)\n" +
+	"\x10proposer_address\x18\x01 \x01(\tR\x0fproposerAddress\x12\x19\n" +
+	"\bmodel_id\x18\x02 \x01(\fR\amodelId\"\x85\x01\n" +
+	"\x16MsgDelistModelResponse\x126\n" +
+	"\x17deposit_refundable_time\x18\x01 \x01(\x04R\x15depositRefundableTime\x123\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x1b.shared.v1.MutationStatusV1R\x06status\"\x98\x01\n" +
+	"%EventModelRegistrationDepositRefunded\x12\x19\n" +
+	"\bmodel_id\x18\x01 \x01(\fR\amodelId\x12)\n" +
+	"\x10proposer_address\x18\x02 \x01(\tR\x0fproposerAddress\x12)\n" +
+	"\x06amount\x18\x03 \x01(\v2\x11.shared.v1.AmountR\x06amountB5Z3github.com/TrueOpen/nexus/gen/trueopen/hub/v1;hubv1b\x06proto3"
 
 var (
 	file_hub_v1_msg_model_profile_proto_rawDescOnce sync.Once
@@ -283,25 +601,36 @@ func file_hub_v1_msg_model_profile_proto_rawDescGZIP() []byte {
 	return file_hub_v1_msg_model_profile_proto_rawDescData
 }
 
-var file_hub_v1_msg_model_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_hub_v1_msg_model_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_hub_v1_msg_model_profile_proto_goTypes = []any{
-	(*MsgRegisterModelProfile)(nil),         // 0: hub.v1.MsgRegisterModelProfile
-	(*MsgRegisterModelProfileResponse)(nil), // 1: hub.v1.MsgRegisterModelProfileResponse
-	(*MsgSetModelAuditConfig)(nil),          // 2: hub.v1.MsgSetModelAuditConfig
-	(*MsgSetModelAuditConfigResponse)(nil),  // 3: hub.v1.MsgSetModelAuditConfigResponse
-	(*v1.ModelProfileProjection)(nil),       // 4: shared.v1.ModelProfileProjection
-	(*v1.Amount)(nil),                       // 5: shared.v1.Amount
-	(*ModelAuditConfigState)(nil),           // 6: hub.v1.ModelAuditConfigState
+	(*MsgRegisterModelProfile)(nil),                   // 0: hub.v1.MsgRegisterModelProfile
+	(*MsgRegisterModelProfileResponse)(nil),           // 1: hub.v1.MsgRegisterModelProfileResponse
+	(*MsgSetModelAuditConfig)(nil),                    // 2: hub.v1.MsgSetModelAuditConfig
+	(*MsgSetModelAuditConfigResponse)(nil),            // 3: hub.v1.MsgSetModelAuditConfigResponse
+	(*MsgRefundModelRegistrationDeposit)(nil),         // 4: hub.v1.MsgRefundModelRegistrationDeposit
+	(*MsgRefundModelRegistrationDepositResponse)(nil), // 5: hub.v1.MsgRefundModelRegistrationDepositResponse
+	(*MsgDelistModel)(nil),                            // 6: hub.v1.MsgDelistModel
+	(*MsgDelistModelResponse)(nil),                    // 7: hub.v1.MsgDelistModelResponse
+	(*EventModelRegistrationDepositRefunded)(nil),     // 8: hub.v1.EventModelRegistrationDepositRefunded
+	(*v1.ModelProfileProjection)(nil),                 // 9: shared.v1.ModelProfileProjection
+	(*v1.Amount)(nil),                                 // 10: shared.v1.Amount
+	(*ModelAuditConfigState)(nil),                     // 11: hub.v1.ModelAuditConfigState
+	(v1.MutationStatusV1)(0),                          // 12: shared.v1.MutationStatusV1
 }
 var file_hub_v1_msg_model_profile_proto_depIdxs = []int32{
-	4, // 0: hub.v1.MsgRegisterModelProfile.profile:type_name -> shared.v1.ModelProfileProjection
-	5, // 1: hub.v1.MsgRegisterModelProfileResponse.registration_fee_paid:type_name -> shared.v1.Amount
-	6, // 2: hub.v1.MsgSetModelAuditConfig.config:type_name -> hub.v1.ModelAuditConfigState
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	9,  // 0: hub.v1.MsgRegisterModelProfile.profile:type_name -> shared.v1.ModelProfileProjection
+	10, // 1: hub.v1.MsgRegisterModelProfileResponse.registration_fee_paid:type_name -> shared.v1.Amount
+	10, // 2: hub.v1.MsgRegisterModelProfileResponse.registration_deposit_paid:type_name -> shared.v1.Amount
+	11, // 3: hub.v1.MsgSetModelAuditConfig.config:type_name -> hub.v1.ModelAuditConfigState
+	10, // 4: hub.v1.MsgRefundModelRegistrationDepositResponse.amount:type_name -> shared.v1.Amount
+	12, // 5: hub.v1.MsgRefundModelRegistrationDepositResponse.status:type_name -> shared.v1.MutationStatusV1
+	12, // 6: hub.v1.MsgDelistModelResponse.status:type_name -> shared.v1.MutationStatusV1
+	10, // 7: hub.v1.EventModelRegistrationDepositRefunded.amount:type_name -> shared.v1.Amount
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_hub_v1_msg_model_profile_proto_init() }
@@ -316,7 +645,7 @@ func file_hub_v1_msg_model_profile_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hub_v1_msg_model_profile_proto_rawDesc), len(file_hub_v1_msg_model_profile_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

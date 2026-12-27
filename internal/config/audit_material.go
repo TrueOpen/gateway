@@ -55,6 +55,11 @@ type AuditMaterialConfig struct {
 	// endpoint the other Task Builders reach, and data centers of its own: a copy
 	// in storage the holder shares is lost together with the original.
 	ReplicasEnabled bool `yaml:"replicas_enabled"`
+	// ReplicasAllowUnattested lets copies run while the attestation of the other
+	// Task Builders is not checked: every selected Task Builder of a sampled
+	// task can then read its input and output. Test networks only; without it
+	// the start is refused, and in TEE mode it cannot be set. Default false.
+	ReplicasAllowUnattested bool `yaml:"replicas_allow_unattested"`
 	// DataCenters are the S3 gateways, in preference order.
 	DataCenters []AuditDataCenterConfig `yaml:"data_centers"`
 }

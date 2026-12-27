@@ -102,6 +102,11 @@ func TestValidateTEEEnforcesAllSevenSecurityGates(t *testing.T) {
 			want:   "log.level=debug",
 		},
 		{
+			name:   "copies of audit material without attestation forbidden",
+			mutate: func(c *Config) { c.AuditMaterial.ReplicasAllowUnattested = true },
+			want:   "replicas_allow_unattested",
+		},
+		{
 			name:   "disabling protected storage forbidden",
 			mutate: func(c *Config) { c.TEE.RequireProtectedStorage = &boolFalse },
 			want:   "require_protected_storage",

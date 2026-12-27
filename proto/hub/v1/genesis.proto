@@ -166,4 +166,9 @@ message GenesisState {
   // protocol.
   SecurityFundState security_fund = 121;
   repeated ModelAuditConfigState model_audit_configs = 122;
+  // MsgTreasurySpend: its records, the current spend year and the next record
+  // sequence.
+  repeated TreasurySpendRecordState treasury_spend_records = 123;
+  TreasurySpendYearState treasury_spend_year = 124;
+  uint64 next_treasury_spend_sequence = 125;
 }
