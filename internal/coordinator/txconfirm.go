@@ -76,13 +76,13 @@ func (c *Coordinator) newTxConfirm() *txConfirm {
 	return &txConfirm{txs: c.txQuery, state: c.verifyState, interval: interval, wait: wait}
 }
 
-// temporaryTxFailure reports a refusal another try may pass. Only three cosmos-sdk refusals
-// clear by themselves: a sequence mismatch (32), a full mempool (20) and the tx already in the
-// mempool cache (19). Every other refusal -- a chain module's verdict, insufficient fee (13), out
-// of gas (11), a recovered panic (codespace "undefined") -- fails the same way on every try, and
-// retrying it only burns fees.
+// temporaryTxFailure reports a refusal another try may pass: a sequence mismatch (32), a full
+// mempool (20), the tx already in the mempool cache (19), and a refused fee (chaincli.Unpaid: the
+// transaction had no effect and cost nothing, and the price, the allowance or the balance may
+// change). Every other refusal -- a chain module's verdict, out of gas (11), a recovered panic
+// (codespace "undefined") -- fails the same way on every try, and retrying it only burns fees.
 func temporaryTxFailure(result chaincli.TxResult) bool {
-	return result.Codespace == "sdk" && (result.Code == 19 || result.Code == 20 || result.Code == 32)
+	return result.Codespace == "sdk" && (result.Code == 19 || result.Code == 20 || result.Code == 32) || chaincli.Unpaid(result)
 }
 
 // temporaryBroadcastError reports a broadcast that failed for a reason another try may clear:

@@ -333,7 +333,7 @@ func (s *Service) fitReceipts(ctx context.Context, recs []*receiptRecord, h uint
 	if len(recs) == 1 {
 		// Refused as a whole with no entry named (the submitter's authority, a limit): wait and
 		// count it as a transaction failure.
-		s.receiptTxFailed(recs, h, "simulation: "+chaincli.TruncateRawLog(sim.Error))
+		s.receiptTxFailed(recs, h, "simulation: "+chaincli.TruncateRawLog(sim.Error), false)
 		return nil, nil
 	}
 	s.bump(func(st *Stats) { st.Splits++ })
@@ -438,7 +438,7 @@ func (s *Service) broadcastReceipts(ctx context.Context, p receiptPlan, h uint64
 				r.TxHash = ""
 			}
 			if refused {
-				s.receiptTxFailed(p.recs, h, "CheckTx: "+chaincli.TruncateRawLog(res.RawLog))
+				s.receiptTxFailed(p.recs, h, "CheckTx: "+chaincli.TruncateRawLog(res.RawLog), chaincli.Unpaid(res))
 			} else {
 				s.persistReceipts(p.recs)
 			}
@@ -457,13 +457,14 @@ func (s *Service) broadcastReceipts(ctx context.Context, p receiptPlan, h uint64
 		"tx_hash", hex.EncodeToString(res.TxHash), "height", h)
 }
 
-// receiptTxFailed: the whole transaction was refused. Each receipt is sent alone from now on.
-func (s *Service) receiptTxFailed(recs []*receiptRecord, h uint64, why string) {
+// receiptTxFailed: the whole transaction was refused. Each receipt is sent alone from now on,
+// unless the refusal was of the fee (unpaid): that is not about any receipt.
+func (s *Service) receiptTxFailed(recs []*receiptRecord, h uint64, why string, unpaid bool) {
 	s.bump(func(st *Stats) { st.TxFailed++ })
 	for _, r := range recs {
 		r.TxHash = ""
 		r.TxFailures++
-		if len(recs) > 1 {
+		if len(recs) > 1 && !unpaid {
 			r.Isolate = true
 		} else {
 			r.NotBefore = h + backoff(r.TxFailures)
@@ -619,7 +620,7 @@ func (s *Service) readTx(ctx context.Context, hx string) (chaincli.TxResult, boo
 func (s *Service) applyReceiptResult(ctx context.Context, hx string, recs []*receiptRecord, res chaincli.TxResult, h uint64) {
 	if res.Code != 0 {
 		chaincli.LogTxFailure(s.log, "MsgBatchSubmitInferReceipts", recs[0].TaskID, res)
-		s.receiptTxFailed(recs, h, chaincli.TruncateRawLog(res.RawLog))
+		s.receiptTxFailed(recs, h, chaincli.TruncateRawLog(res.RawLog), chaincli.Unpaid(res))
 		return
 	}
 	var resp taskv1.MsgBatchSubmitInferReceiptsResponse

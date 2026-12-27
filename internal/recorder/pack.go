@@ -57,7 +57,7 @@ func (r *Recorder) pack(ctx context.Context, height uint64) {
 	params := r.params.Load()
 	if until, why := r.stopped(height); until != 0 {
 		if suppressed, ok := r.stopWarn.Allow(time.Now()); ok {
-			r.log.Warn("dispatch records stopped after a refusal sending again cannot fix",
+			r.log.Warn("dispatch records held after a refusal",
 				"until_height", until, "reason", why, "suppressed", suppressed)
 		}
 		return

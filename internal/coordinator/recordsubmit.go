@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"strings"
 	"time"
 
@@ -134,7 +135,8 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 			return formula
 		}
 	}
-	raw, err := build(s.withGas(s.txParams(), formula))
+	exempt := chaincli.ProtocolFeeExempt("/task.v1." + kind)
+	raw, err := build(simulated(s.withGas(s.txParams(), formula), exempt))
 	if err != nil {
 		return formula
 	}
@@ -143,7 +145,7 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 	sim, err := s.chain.Simulate(simCtx, raw)
 	if err == nil && !sim.OK && strings.Contains(sim.Error, "account sequence mismatch") && s.refreshSequence(simCtx) == nil {
 		// Our cached sequence was behind the node's: once more at the refreshed one.
-		if raw, err = build(s.withGas(s.txParams(), formula)); err != nil {
+		if raw, err = build(simulated(s.withGas(s.txParams(), formula), exempt)); err != nil {
 			return formula
 		}
 		sim, err = s.chain.Simulate(simCtx, raw)
@@ -164,6 +166,16 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 	return formula
 }
 
+// simulated is p for a simulation. One of a message the chain may exempt carries no fee, as the
+// message is first sent: a node takes the fee while it simulates, so a signer without a balance
+// would never get an answer.
+func simulated(p chaincli.TxParams, exempt bool) chaincli.TxParams {
+	if exempt {
+		p.FeeAmount = "0"
+	}
+	return p
+}
+
 // withGas sets gasLimit on p unless it is 0, with the fee for it (txFee).
 func (s *defaultSubmitter) withGas(p chaincli.TxParams, gasLimit uint64) chaincli.TxParams {
 	if gasLimit != 0 {
@@ -175,17 +187,36 @@ func (s *defaultSubmitter) withGas(p chaincli.TxParams, gasLimit uint64) chaincl
 
 // txFee is the fee of a transaction with gasLimit: gasLimit × max(chain.gas_price, the node's
 // minimum gas price), 0 when that is 0 (I3 item 2: V1 transactions paid the fixed fee_amount on
-// a chain whose price is 0). The node's price is cached by the chain client (a minute). "0" while
-// signAndBroadcastFee signs a V1 protocol transaction the chain may exempt.
+// a chain whose price is 0), never above the maximum (capFee). The node's price is cached by the
+// chain client (a minute). "0" while signAndBroadcastFee signs a V1 protocol transaction the chain
+// may exempt.
 func (s *defaultSubmitter) txFee(gasLimit uint64) string {
 	if s.zeroFee.Load() {
 		return "0"
 	}
 	if pricer, ok := s.chain.(chaincli.ChainGasPricer); ok {
 		price, known := pricer.ChainGasPrice(context.Background(), s.chainCfg.FeeDenom)
-		return s.chainCfg.TxFeeAt(gasLimit, price, known)
+		return s.capFee(gasLimit, s.chainCfg.TxFeeAt(gasLimit, price, known), price)
 	}
-	return s.chainCfg.TxFee(gasLimit)
+	return s.capFee(gasLimit, s.chainCfg.TxFee(gasLimit), nil)
+}
+
+// capFee is fee, or the most a transaction pays when that is less: the price comes from the node,
+// so a sudden jump of it is not followed. Without chain.max_fee_amount the maximum goes by the
+// price in use, which follows the node's while it rises at most config.MaxFeeHeadroom times at once.
+func (s *defaultSubmitter) capFee(gasLimit uint64, fee string, price *big.Rat) string {
+	inUse := s.feePrice.Load()
+	if price != nil && price.Sign() > 0 &&
+		(inUse == nil || price.Cmp(new(big.Rat).Mul(inUse, big.NewRat(config.MaxFeeHeadroom, 1))) <= 0) {
+		inUse = price
+		s.feePrice.Store(price)
+	}
+	capped := s.chainCfg.CapFee(fee, inUse)
+	if capped != fee && s.log != nil {
+		s.log.Error("transaction fee is above the maximum; paying the maximum, which the chain may refuse (set chain.max_fee_amount if the price is right)",
+			"gas_limit", gasLimit, "fee", fee, "maximum", capped)
+	}
+	return capped
 }
 
 // BroadcastTx implements RecordSubmitter.

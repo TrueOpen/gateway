@@ -957,6 +957,11 @@ type ChainConfig struct {
 	// price of 0 it pays nothing (I3 item 2). fee_amount is paid only while the node's price has
 	// never been read and gas_price is empty or 0.
 	GasPrice string `yaml:"gas_price"`
+	// MaxFeeAmount is the most one transaction pays, in fee_denom, whatever price the node reports
+	// (an integer). Empty: MaxFeeHeadroom times what the largest transaction costs at the price in
+	// use, at least DefaultMaxFeeAmount. A value set here does not follow the price: keep it well
+	// above MaxTxGas times the chain's minimum gas price.
+	MaxFeeAmount string `yaml:"max_fee_amount"`
 
 	// DeadlineSweep decides whether this Builder actively submits MsgSweepDeadline.
 	DeadlineSweep DeadlineSweepConfig `yaml:"deadline_sweep"`
@@ -1000,6 +1005,41 @@ func (c ChainConfig) ValidateHeightPoll() error {
 	return nil
 }
 
+// The most one transaction pays while chain.max_fee_amount is not set.
+const (
+	// DefaultMaxFeeAmount is its lowest value.
+	DefaultMaxFeeAmount = 200_000_000
+	// MaxTxGas is the most gas one transaction of a Builder asks for.
+	MaxTxGas = 30_000_000
+	// MaxFeeHeadroom is how far the price may rise at once and still be paid.
+	MaxFeeHeadroom = 10
+)
+
+// maxFee is the most one transaction pays when price is the price in use (nil: none).
+func (c ChainConfig) maxFee(price *big.Rat) *big.Int {
+	if limit, ok := new(big.Int).SetString(strings.TrimSpace(c.MaxFeeAmount), 10); ok {
+		return limit
+	}
+	most := big.NewInt(DefaultMaxFeeAmount)
+	if price != nil {
+		fee := new(big.Rat).Mul(price, new(big.Rat).SetInt64(MaxTxGas*MaxFeeHeadroom))
+		if derived := new(big.Int).Quo(fee.Num(), fee.Denom()); derived.Cmp(most) > 0 {
+			most = derived
+		}
+	}
+	return most
+}
+
+// CapFee returns fee, or the most a transaction pays when fee is above it. price is the price in
+// use, which the node's latest answer is measured against (nil: none).
+func (c ChainConfig) CapFee(fee string, price *big.Rat) string {
+	amount, ok := new(big.Int).SetString(strings.TrimSpace(fee), 10)
+	if most := c.maxFee(price); ok && amount.Cmp(most) > 0 {
+		return most.String()
+	}
+	return fee
+}
+
 // gasPricePattern is a plain non-negative decimal.
 var gasPricePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
@@ -1017,9 +1057,14 @@ func (c ChainConfig) gasPrice() *big.Rat {
 	return r
 }
 
-// ValidateFee checks gas_price: a plain non-negative decimal, and fee_denom set when it is
-// positive.
+// ValidateFee checks gas_price (a plain non-negative decimal, and fee_denom set when it is
+// positive) and max_fee_amount (a positive integer or empty).
 func (c ChainConfig) ValidateFee() error {
+	if limit := strings.TrimSpace(c.MaxFeeAmount); limit != "" {
+		if v, ok := new(big.Int).SetString(limit, 10); !ok || v.Sign() <= 0 {
+			return fmt.Errorf("chain max_fee_amount %q must be a positive integer amount of fee_denom", c.MaxFeeAmount)
+		}
+	}
 	price := strings.TrimSpace(c.GasPrice)
 	if price == "" {
 		return nil
@@ -1342,6 +1387,7 @@ func applyEnv(cfg *Config) {
 	cfg.Chain.FeeDenom = env("NEXUS_TX_FEE_DENOM", cfg.Chain.FeeDenom)
 	cfg.Chain.FeeAmount = env("NEXUS_TX_FEE_AMOUNT", cfg.Chain.FeeAmount)
 	cfg.Chain.GasPrice = env("NEXUS_TX_GAS_PRICE", cfg.Chain.GasPrice)
+	cfg.Chain.MaxFeeAmount = env("NEXUS_TX_MAX_FEE_AMOUNT", cfg.Chain.MaxFeeAmount)
 	cfg.Chain.DeadlineSweep.Enabled = envBool("NEXUS_DEADLINE_SWEEP_ENABLED", cfg.Chain.DeadlineSweep.Enabled)
 	cfg.Chain.DeadlineSweep.GraceBlocks = envUint64("NEXUS_DEADLINE_SWEEP_GRACE_BLOCKS", cfg.Chain.DeadlineSweep.GraceBlocks)
 	cfg.Chain.TxConfirm.BlockInterval = envDuration("NEXUS_TX_CONFIRM_BLOCK_INTERVAL", cfg.Chain.TxConfirm.BlockInterval)

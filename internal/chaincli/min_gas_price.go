@@ -104,6 +104,14 @@ func (c *client) ChainGasPrice(ctx context.Context, denom string) (*big.Rat, boo
 	return new(big.Rat), true
 }
 
+// ExpireGasPrice makes the next ChainGasPrice read the node's price again, however recent the last
+// read is: a transaction was just refused for its fee.
+func (c *client) ExpireGasPrice() {
+	c.gasPrice.mu.Lock()
+	defer c.gasPrice.mu.Unlock()
+	c.gasPrice.readAt, c.gasPrice.triedAt = time.Time{}, time.Time{}
+}
+
 // ParseMinGasPrices parses a minimum-gas-prices string ("0.005uusdc,0.1stake", "" for none) into
 // a price per denom. A zero price is kept as zero.
 func ParseMinGasPrices(raw string) (map[string]*big.Rat, error) {

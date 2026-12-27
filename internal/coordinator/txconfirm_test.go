@@ -260,7 +260,7 @@ func verifyResultRecorded(c *Coordinator, session, task, verifier string) bool {
 	return ok
 }
 
-// Only three cosmos-sdk refusals clear by themselves; every other refusal fails the same way
+// Three cosmos-sdk refusals clear by themselves and a refused fee had no effect; every other refusal fails the same way
 // again and counts as final.
 func TestTemporaryTxFailureClassification(t *testing.T) {
 	for _, test := range []struct {
@@ -271,7 +271,9 @@ func TestTemporaryTxFailureClassification(t *testing.T) {
 		{chaincli.TxResult{Code: 20, Codespace: "sdk"}, true},  // mempool full
 		{chaincli.TxResult{Code: 32, Codespace: "sdk"}, true},  // sequence mismatch
 		{chaincli.TxResult{Code: 11, Codespace: "sdk"}, false}, // out of gas
-		{chaincli.TxResult{Code: 13, Codespace: "sdk"}, false}, // insufficient fee
+		{chaincli.TxResult{Code: 13, Codespace: "sdk"}, true},  // insufficient fee
+		{chaincli.TxResult{Code: 5, Codespace: "sdk", RawLog: "insufficient funds"}, true},
+		{chaincli.TxResult{Code: 5, Codespace: "sdk", RawLog: "failed to execute message; message index: 0: insufficient funds"}, false},
 		{chaincli.TxResult{Code: 111222, Codespace: "undefined"}, false},
 		{chaincli.TxResult{Code: 1138, Codespace: "task"}, false},
 		{chaincli.TxResult{Code: 32, Codespace: "task"}, false},
@@ -284,7 +286,7 @@ func TestTemporaryTxFailureClassification(t *testing.T) {
 }
 
 // A unary commit or result relay answers from the block result: executed → recorded and
-// acknowledged; refused temporarily (sdk 19/20/32) → temporary; any other refusal → invalid;
+// acknowledged; refused temporarily (sdk 19/20/32, or for its fee) → temporary; any other refusal → invalid;
 // no result within the wait → temporary. Only an executed one is recorded.
 func TestVerifyRelayRecordsOnlyWhatTheBlockExecuted(t *testing.T) {
 	c, _, chain, sink := newConfirmCoordinator(t, testBuilderSelf)
@@ -305,7 +307,7 @@ func TestVerifyRelayRecordsOnlyWhatTheBlockExecuted(t *testing.T) {
 		invalid bool
 	}{
 		{chaincli.TxResult{Code: 1150, Codespace: "task", RawLog: "invalid commit signature"}, true},
-		{chaincli.TxResult{Code: 13, Codespace: "sdk", RawLog: "insufficient fee"}, true},
+		{chaincli.TxResult{Code: 13, Codespace: "sdk", RawLog: "insufficient fee"}, false},
 		{chaincli.TxResult{Code: 11, Codespace: "sdk", RawLog: "out of gas"}, true},
 		{chaincli.TxResult{Code: 111222, Codespace: "undefined", RawLog: "panic: " + strings.Repeat("x", 4096)}, true},
 		{chaincli.TxResult{Code: 20, Codespace: "sdk", RawLog: "mempool is full"}, false},
