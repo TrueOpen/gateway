@@ -29,6 +29,8 @@ type fixture struct {
 	failing error
 	drain   *drain.Controller
 	m       *Monitor
+	// intakeFile, when set, gives the Builder an intake switch.
+	intakeFile string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -40,8 +42,10 @@ func newFixture(t *testing.T) *fixture {
 // open builds the drain and the monitor over the fixture's store and directory, as after a start.
 func (f *fixture) open() {
 	f.t.Helper()
+	intake := NewIntake(f.intakeFile, nil, nil)
 	d, err := drain.New(drain.Config{
-		Store: f.store, LocalPubKey: func() string { return localKey }, Holds: func(k string) bool { return k == localKey },
+		Closed: intake.Closed,
+		Store:  f.store, LocalPubKey: func() string { return localKey }, Holds: func(k string) bool { return k == localKey },
 		Key: func(context.Context) (chaincli.ServiceKeyState, error) {
 			return chaincli.ServiceKeyState{ServicePubKey: localKey, AuthorizationNonce: 4}, nil
 		},
@@ -57,7 +61,7 @@ func (f *fixture) open() {
 	}
 	f.drain = d
 	f.m = New(Config{
-		DataDir: f.dir, Drain: d, Metrics: opsmetrics.New(),
+		DataDir: f.dir, Drain: d, Intake: intake, Metrics: opsmetrics.New(),
 		Checks:      []Check{{Name: "chain", Run: func(context.Context) error { return f.failing }}},
 		Diagnostics: func(context.Context) any { return Diagnostics{BuilderAddress: "trueopen1builder", ChainHeight: 7} },
 	})

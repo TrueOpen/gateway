@@ -70,3 +70,25 @@ func TestTheBuildStopsWithoutTheSDKEnvelope(t *testing.T) {
 		}
 	}
 }
+
+// An image that takes orders as soon as it starts must not be built.
+func TestTheBuildNeedsTheIntakeSwitch(t *testing.T) {
+	templates, err := filepath.Glob("../networks/*/nexus.yaml.tmpl")
+	if err != nil || len(templates) == 0 {
+		t.Fatalf("%v, %v", templates, err)
+	}
+	for _, path := range templates {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkIntakeSwitch(raw); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+		for _, value := range []string{"", "/tmp/other"} {
+			if checkIntakeSwitch([]byte(strings.Replace(string(raw), intakeFile, value, 1))) == nil {
+				t.Errorf("%s: accepted intake_file %q", path, value)
+			}
+		}
+	}
+}

@@ -475,7 +475,8 @@ func (r *Responder) gas(msg proto.Message, it *item) uint64 {
 }
 
 // settleLastSend reads the result of the item's last answer once it had time to land. One that
-// ran out of gas below maxGasFactor goes again with twice the gas and does not count as a send.
+// ran out of gas below maxGasFactor goes again with twice the gas and does not count as a send;
+// neither does one refused for its fee.
 // A transaction not found yet (not in a block) is looked up once more after another
 // resubmitBlocks before anything is sent: settleLastSend then returns true.
 func (r *Responder) settleLastSend(ctx context.Context, head uint64, it *item) bool {
@@ -488,6 +489,13 @@ func (r *Responder) settleLastSend(ctx context.Context, head uint64, it *item) b
 		return true
 	}
 	it.TxHash, it.Waited = nil, false
+	if err == nil && chaincli.Unpaid(res) {
+		// The answer had no effect and cost nothing, so it does not count as sent.
+		it.Sends--
+		r.log.Warn("dispatch answer refused for its fee; it goes again", "id", hex.EncodeToString(it.ID),
+			"code", res.Code, "raw_log", chaincli.TruncateRawLog(res.RawLog))
+		return false
+	}
 	if err != nil || !chaincli.IsOutOfGas(res) {
 		return false
 	}

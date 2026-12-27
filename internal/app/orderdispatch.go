@@ -29,6 +29,7 @@ import (
 	"github.com/TrueOpen/nexus/internal/handraise"
 	"github.com/TrueOpen/nexus/internal/inflight"
 	"github.com/TrueOpen/nexus/internal/kv"
+	"github.com/TrueOpen/nexus/internal/ops"
 	"github.com/TrueOpen/nexus/internal/opsmetrics"
 	"github.com/TrueOpen/nexus/internal/quotaest"
 	"github.com/TrueOpen/nexus/internal/recorder"
@@ -86,6 +87,7 @@ type orderDispatch struct {
 	Members *buildersync.Receiver
 	// Drain is the operator's optional drain: it stops new orders, tickets and takeovers.
 	Drain  *drain.Controller
+	Intake *ops.Intake
 	params func(context.Context) (orderParams, error)
 	// readSession reads a session from the chain, without the session cache, which would follow
 	// the events of every session another Builder syncs an order of.
@@ -382,8 +384,10 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 		return nil, err
 	}
 	od.Recorder.SetTakeovers(od.Takeovers)
+	od.Intake = ops.NewIntake(deps.Config.IntakeFile, deps.Metrics, deps.Log)
 	od.Drain, err = drain.New(drain.Config{
-		Store: deps.Store, LocalPubKey: func() string { return hex.EncodeToString(deps.Signer.PubKeyCompressed()) }, Holds: deps.Signer.Holds,
+		Closed: od.Intake.Closed,
+		Store:  deps.Store, LocalPubKey: func() string { return hex.EncodeToString(deps.Signer.PubKeyCompressed()) }, Holds: deps.Signer.Holds,
 		Log:        deps.Log,
 		OnDraining: od.Takeovers.EndUnsent,
 		Key: func(ctx context.Context) (chaincli.ServiceKeyState, error) {

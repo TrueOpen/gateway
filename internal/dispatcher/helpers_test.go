@@ -338,6 +338,10 @@ func (h *fakeHandraises) LatestRoot() (*handraise.IssuedRoot, bool) {
 	return h.root, h.root != nil
 }
 
+func (h *fakeHandraises) LatestRootForOrder(uint64) (*handraise.IssuedRoot, bool) {
+	return h.LatestRoot()
+}
+
 func (h *fakeHandraises) RootByDigest(digest [32]byte) (*handraise.IssuedRoot, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

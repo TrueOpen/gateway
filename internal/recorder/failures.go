@@ -15,6 +15,11 @@ const (
 	// fatalRetryBlocks is how long records stay stopped after a refusal sending again cannot fix,
 	// unless an event of this Builder's service key comes first.
 	fatalRetryBlocks = 10
+	// unpaidPauseBlocks and maxUnpaidPauseBlocks are how long records wait after a refusal of the
+	// fee: the first time, and at most (it doubles). Such a refusal costs nothing and may clear at
+	// any block, so the wait stays well inside the record deadline.
+	unpaidPauseBlocks    = 2
+	maxUnpaidPauseBlocks = 4
 	// maxGasFactor bounds how far out-of-gas refusals raise the gas of record transactions.
 	maxGasFactor = 8
 	// gasStepDownSuccesses is how many transactions sent at the raised gas factor must succeed in
@@ -35,16 +40,18 @@ const (
 	// refusalOutOfGas: the batch needs more gas than it had; the same batch with more gas, and
 	// smaller batches only once the gas is at its highest.
 	refusalOutOfGas
-	// refusalFatal: the submitter itself is refused (unauthorized, unfunded, invalid key);
+	// refusalUnpaid: the fee was refused (insufficient fee or funds). The transaction had no
+	// effect; the entries go out again after a short pause.
+	refusalUnpaid
+	// refusalFatal: the submitter itself is refused (unauthorized, invalid key);
 	// sending again changes nothing until the account or key does.
 	refusalFatal
 )
 
-// codeInsufficientFee, codeMempoolFull and codeWrongSequence are cosmos-sdk refusal codes.
+// codeMempoolFull and codeWrongSequence are cosmos-sdk refusal codes.
 const (
-	codeInsufficientFee = 13
-	codeMempoolFull     = 20
-	codeWrongSequence   = 32
+	codeMempoolFull   = 20
+	codeWrongSequence = 32
 )
 
 func isRetryableRefusal(res chaincli.TxResult) bool {
@@ -68,11 +75,14 @@ func classify(res chaincli.TxResult) refusalClass {
 	if isRetryableRefusal(res) {
 		return refusalRetryable
 	}
+	if chaincli.Unpaid(res) {
+		return refusalUnpaid
+	}
 	if res.Codespace != "sdk" {
 		return refusalOther
 	}
 	switch res.Code {
-	case 4, 5, 8, codeInsufficientFee: // unauthorized, insufficient funds, invalid pubkey, insufficient fee
+	case 4, 8: // unauthorized, invalid pubkey
 		return refusalFatal
 	}
 	return refusalOther
@@ -101,6 +111,8 @@ type sizing struct {
 	// stoppedUntil is the height records resume at after a fatal refusal; 0 when not stopped.
 	stoppedUntil uint64
 	stopReason   string
+	// unpaidPause is the last pause after a refused fee; 0 once a transaction succeeded.
+	unpaidPause uint64
 }
 
 // refused takes the refusal of a record transaction of the entries objects, sent with gas factor
@@ -137,11 +149,15 @@ func (r *Recorder) refused(res chaincli.TxResult, objects []string, factor, gas,
 		r.log.Error("record transaction out of gas; it goes again with more gas (raise dispatch.record_gas_per_byte)",
 			"entries", entries, "max_entries", s.maxEntries, "gas_factor", s.gasFactor)
 	case refusalFatal:
-		why := code + ": " + res.RawLog
-		if res.Code == codeInsufficientFee {
-			why += " (with a chain minimum gas price, set chain.gas_price so the fee follows the gas)"
+		r.stopLocked(height, code+": "+res.RawLog)
+	case refusalUnpaid:
+		if s.stoppedUntil > height {
+			return // another transaction of the same blocks: one pause covers them
 		}
-		r.stopLocked(height, why)
+		s.unpaidPause = min(max(2*s.unpaidPause, unpaidPauseBlocks), maxUnpaidPauseBlocks)
+		s.stoppedUntil, s.stopReason = height+s.unpaidPause, code+": "+res.RawLog
+		r.log.Error("record transaction refused for its fee; its entries go out again (check this Builder's balance and chain.max_fee_amount)",
+			"code", code, "raw_log", chaincli.TruncateRawLog(res.RawLog), "retry_height", s.stoppedUntil)
 	default:
 		r.repeatedLocked(code, res.RawLog, entries, height)
 	}
@@ -226,7 +242,7 @@ func (r *Recorder) succeededLocked(hash string) {
 		tx.succeeded = true
 	}
 	s := &r.sizing
-	s.streak, s.streakCode, s.streakHeightValid = 0, "", false
+	s.streak, s.streakCode, s.streakHeightValid, s.unpaidPause = 0, "", false, 0
 	if s.maxEntries != 0 {
 		if s.maxEntries *= 2; s.maxEntries >= r.params.Load().MaxEntries {
 			s.maxEntries = 0

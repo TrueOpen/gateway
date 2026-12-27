@@ -17,6 +17,10 @@ ingress:
   tls:
     enabled: true
 
+dispatch:
+  # Written by teeinit from the attribute trueopen-intake. mkimage refuses an image without it.
+  intake_file: /run/trueopen/order-intake
+
 payload_storage:
   max_bytes: 16777216
 

@@ -82,6 +82,31 @@ message MsgStakeServiceResponse {
   shared.v1.MutationStatusV1 status = 5;
 }
 
+// MsgRegisterBondFunder records an account that funds the operator's bond in
+// ServiceBondState.bond_funder_addresses. Both accounts must sign: with one
+// signature alone, an operator could name a stranger's account or a funder could
+// attach itself to a stranger's node, and unrelated operators would then count as
+// one entity. Registering is voluntary. The record cannot be withdrawn while the
+// bond lives. Repeating a recorded pair changes nothing. The first signer pays
+// the transaction fee. Needs Hub parameter schema version 4.
+message MsgRegisterBondFunder {
+  string operator_address = 1;
+  // A user account other than the operator. Module accounts are rejected.
+  string funder_address = 2;
+}
+
+// MsgRegisterBondFunderResponse returns the funders after the message.
+message MsgRegisterBondFunderResponse {
+  repeated string bond_funder_addresses = 1;
+  shared.v1.MutationStatusV1 status = 2;
+}
+
+// EventBondFunderRegistered is emitted once per recorded pair.
+message EventBondFunderRegistered {
+  string operator_address = 1;
+  string funder_address = 2;
+}
+
 // MsgBeginServiceUnstake starts a slashable service-bond unbonding entry.
 message MsgBeginServiceUnstake {
   shared.v1.Amount amount = 1;
@@ -94,6 +119,9 @@ message MsgBeginServiceUnstakeResponse {
   uint64 mature_height = 2;
   shared.v1.Amount remaining_active_bond = 3;
   shared.v1.MutationStatusV1 status = 4;
+  // UNIX seconds the entry matures at; zero when it matures by mature_height,
+  // which is zero otherwise.
+  uint64 mature_time = 5;
 }
 
 // UnbondingLocatorV1 selects unbondings by ID or bounded batch (9.6b).

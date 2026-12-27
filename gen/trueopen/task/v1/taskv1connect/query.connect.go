@@ -35,6 +35,8 @@ const (
 const (
 	// QueryParamsProcedure is the fully-qualified name of the Query's Params RPC.
 	QueryParamsProcedure = "/task.v1.Query/Params"
+	// QueryTaskFeeBreakdownProcedure is the fully-qualified name of the Query's TaskFeeBreakdown RPC.
+	QueryTaskFeeBreakdownProcedure = "/task.v1.Query/TaskFeeBreakdown"
 	// QueryTaskProcedure is the fully-qualified name of the Query's Task RPC.
 	QueryTaskProcedure = "/task.v1.Query/Task"
 	// QueryTaskFrozenParamsProcedure is the fully-qualified name of the Query's TaskFrozenParams RPC.
@@ -172,6 +174,9 @@ const (
 type QueryClient interface {
 	// Params returns Task parameters.
 	Params(context.Context, *connect.Request[v1.QueryTaskParamsRequest]) (*connect.Response[v1.QueryTaskParamsResponse], error)
+	// TaskFeeBreakdown returns the fees of one fee rule 5 task and whether it
+	// earns emission.
+	TaskFeeBreakdown(context.Context, *connect.Request[v1.QueryTaskFeeBreakdownRequest]) (*connect.Response[v1.QueryTaskFeeBreakdownResponse], error)
 	// Task returns the composite view of one task.
 	Task(context.Context, *connect.Request[v1.QueryTaskRequest]) (*connect.Response[v1.QueryTaskResponse], error)
 	// TaskFrozenParams returns the parameters frozen when one task was accepted.
@@ -315,6 +320,12 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			httpClient,
 			baseURL+QueryParamsProcedure,
 			connect.WithSchema(queryMethods.ByName("Params")),
+			connect.WithClientOptions(opts...),
+		),
+		taskFeeBreakdown: connect.NewClient[v1.QueryTaskFeeBreakdownRequest, v1.QueryTaskFeeBreakdownResponse](
+			httpClient,
+			baseURL+QueryTaskFeeBreakdownProcedure,
+			connect.WithSchema(queryMethods.ByName("TaskFeeBreakdown")),
 			connect.WithClientOptions(opts...),
 		),
 		task: connect.NewClient[v1.QueryTaskRequest, v1.QueryTaskResponse](
@@ -659,6 +670,7 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 // queryClient implements QueryClient.
 type queryClient struct {
 	params                              *connect.Client[v1.QueryTaskParamsRequest, v1.QueryTaskParamsResponse]
+	taskFeeBreakdown                    *connect.Client[v1.QueryTaskFeeBreakdownRequest, v1.QueryTaskFeeBreakdownResponse]
 	task                                *connect.Client[v1.QueryTaskRequest, v1.QueryTaskResponse]
 	taskFrozenParams                    *connect.Client[v1.QueryTaskFrozenParamsRequest, v1.QueryTaskFrozenParamsResponse]
 	taskStage                           *connect.Client[v1.QueryTaskStageRequest, v1.QueryTaskStageResponse]
@@ -720,6 +732,11 @@ type queryClient struct {
 // Params calls task.v1.Query.Params.
 func (c *queryClient) Params(ctx context.Context, req *connect.Request[v1.QueryTaskParamsRequest]) (*connect.Response[v1.QueryTaskParamsResponse], error) {
 	return c.params.CallUnary(ctx, req)
+}
+
+// TaskFeeBreakdown calls task.v1.Query.TaskFeeBreakdown.
+func (c *queryClient) TaskFeeBreakdown(ctx context.Context, req *connect.Request[v1.QueryTaskFeeBreakdownRequest]) (*connect.Response[v1.QueryTaskFeeBreakdownResponse], error) {
+	return c.taskFeeBreakdown.CallUnary(ctx, req)
 }
 
 // Task calls task.v1.Query.Task.
@@ -1006,6 +1023,9 @@ func (c *queryClient) V1TaskBillingInputs(ctx context.Context, req *connect.Requ
 type QueryHandler interface {
 	// Params returns Task parameters.
 	Params(context.Context, *connect.Request[v1.QueryTaskParamsRequest]) (*connect.Response[v1.QueryTaskParamsResponse], error)
+	// TaskFeeBreakdown returns the fees of one fee rule 5 task and whether it
+	// earns emission.
+	TaskFeeBreakdown(context.Context, *connect.Request[v1.QueryTaskFeeBreakdownRequest]) (*connect.Response[v1.QueryTaskFeeBreakdownResponse], error)
 	// Task returns the composite view of one task.
 	Task(context.Context, *connect.Request[v1.QueryTaskRequest]) (*connect.Response[v1.QueryTaskResponse], error)
 	// TaskFrozenParams returns the parameters frozen when one task was accepted.
@@ -1145,6 +1165,12 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		QueryParamsProcedure,
 		svc.Params,
 		connect.WithSchema(queryMethods.ByName("Params")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryTaskFeeBreakdownHandler := connect.NewUnaryHandler(
+		QueryTaskFeeBreakdownProcedure,
+		svc.TaskFeeBreakdown,
+		connect.WithSchema(queryMethods.ByName("TaskFeeBreakdown")),
 		connect.WithHandlerOptions(opts...),
 	)
 	queryTaskHandler := connect.NewUnaryHandler(
@@ -1487,6 +1513,8 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		switch r.URL.Path {
 		case QueryParamsProcedure:
 			queryParamsHandler.ServeHTTP(w, r)
+		case QueryTaskFeeBreakdownProcedure:
+			queryTaskFeeBreakdownHandler.ServeHTTP(w, r)
 		case QueryTaskProcedure:
 			queryTaskHandler.ServeHTTP(w, r)
 		case QueryTaskFrozenParamsProcedure:
@@ -1610,6 +1638,10 @@ type UnimplementedQueryHandler struct{}
 
 func (UnimplementedQueryHandler) Params(context.Context, *connect.Request[v1.QueryTaskParamsRequest]) (*connect.Response[v1.QueryTaskParamsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.Params is not implemented"))
+}
+
+func (UnimplementedQueryHandler) TaskFeeBreakdown(context.Context, *connect.Request[v1.QueryTaskFeeBreakdownRequest]) (*connect.Response[v1.QueryTaskFeeBreakdownResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.TaskFeeBreakdown is not implemented"))
 }
 
 func (UnimplementedQueryHandler) Task(context.Context, *connect.Request[v1.QueryTaskRequest]) (*connect.Response[v1.QueryTaskResponse], error) {

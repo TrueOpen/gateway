@@ -263,6 +263,9 @@ dispatch:
   # record_batch_interval_ms is sent at once instead of at the next tick; the timer restarts with
   # it, so a burst is still batched and the transaction rate is as with false.
   record_idle_flush: false
+  # Absolute path of a file holding "open" or "closed": whether new orders are taken. With it the
+  # Builder starts closed. The TEE image uses it, since nobody can log in there to drain.
+  intake_file: ""
   record_batch_max_entries: 0
   record_batch_max_bytes: 0
   # Offers out to one Worker at a time (0 = 1, negative = no bound): an order whose candidate has
@@ -393,6 +396,10 @@ chain:
   # gas still meets the node's minimum-gas-prices. Set it to at least that minimum on any chain
   # with a non-zero minimum-gas-prices; empty or 0 keeps the fixed fee_amount.
   gas_price: ""
+  # The most one transaction pays (env NEXUS_TX_MAX_FEE_AMOUNT), whatever price the node reports.
+  # Empty: 10 times what 30,000,000 gas costs at the price in use, at least 200000000. A value set
+  # here does not follow the price: raise it before the chain's minimum gas price goes up.
+  max_fee_amount: ""
   # How often the Task node's latest height is polled (env NEXUS_CHAIN_HEIGHT_POLL_INTERVAL); new
   # block events drive record packing, dispatch, verifier proposals and reconcile. Keep it about
   # the block interval (0.5s blocks): a longer poll skips heights, so records and proposals go out

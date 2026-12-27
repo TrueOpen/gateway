@@ -72,7 +72,7 @@ Alert on `tee_watch_round_errors`, on the age of `tee_watch_last_round_timestamp
 
 ## What the operator controls
 
-Three instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
+Four instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
 instance (ssh keys, startup scripts, serial port input).
 
 | attribute | form | a wrong or hostile value can | it cannot |
@@ -80,6 +80,7 @@ instance (ssh keys, startup scripts, serial port input).
 | `trueopen-builder-address` | a Builder address | make the gateway useless: verifiers compare it with the chain | register keys, the operator key does that |
 | `trueopen-public-endpoint` | `https://host:port` | make the gateway unreachable | redirect clients, they take address and TLS key from the chain |
 | `trueopen-audit-storage` | JSON, below | lose, delay or withhold audit material, and show who uploads and downloads how much and when | reveal content, or make the chain judge a Worker's material as bad |
+| `trueopen-intake` | `open` or `closed` | make the gateway take no orders | change what the gateway does with an order |
 
     {"endpoint": "https://name[:port]", "region": "...", "bucket": "...",
      "admin": {"access_key": "...", "secret_key": "..."}, "uploader": {...}, "downloader": {...}}
@@ -102,7 +103,27 @@ pauses the Worker. With the parameters of the testnet genesis file (the current 
 **Required before mainnet: the gateways selected for one order must not all belong to one operator or use one storage.** The chain
 does not check this today. Copies of the material on several gateways reduce the risk but do not remove it.
 
-The values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
+### Taking orders
+
+**A new machine takes no orders until `trueopen-intake` is `open`.** The attribute is read every five seconds, so no restart is
+needed:
+
+    gcloud compute instances add-metadata <vm> --metadata=trueopen-intake=open
+
+- `closed`: new orders are refused at once with `NEXUS_INGRESS_NO_CAPACITY: Builder is draining`, so clients go to another
+  gateway. An order that no GPU node has accepted yet is refused the same way. Accepted orders are finished, audit material is
+  still received and served, and heartbeats go on. Close it before maintenance, wait until nothing is open on chain, then stop the machine.
+- A session bound to this gateway cannot change gateways at once: another one has to take it over on chain first, and the user's
+  order waits for that. A takeover by this gateway that went out on chain before it was closed still gets its order dispatched.
+- Without the attribute the gateway is closed. While the metadata server does not answer, or for any other value, the last
+  value stays; after a restart of the machine that is closed.
+- It is open or closed for everybody. A trial with a few accounts only is not possible.
+- See it from outside: `GET /readyz` answers 503 and names `intake`. The serial port shows each change and, once a minute,
+  `intake=`.
+- The chain has no rule that penalises or removes a gateway for taking no orders. It stays in the Builder set, is still drawn
+  as one of the gateways of other orders, and must keep serving those.
+
+Apart from this switch the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
 
 Audit material records and keys are in memory: after a restart the gateway cannot serve material it had locked before.
 

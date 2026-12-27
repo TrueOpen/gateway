@@ -48,6 +48,18 @@ type AuditMaterialConfig struct {
 	// public addresses, for Workers whose key service is reached over a tunnel or a private network
 	// (e.g. 127.0.0.1/32). Default empty: public addresses only. See KeyServicePrefixes.
 	KeyServiceAllowedPrivateCIDRs []string `yaml:"key_service_allowed_private_cidrs"`
+	// ReplicasEnabled keeps a copy of the locked material of every sampled task
+	// this Task Builder is selected for, serves it to the task's Verifiers, and
+	// hands material and key (sealed to their registered service key) to the
+	// task's other Task Builders. Default off. It needs v1.events, a presign
+	// endpoint the other Task Builders reach, and data centers of its own: a copy
+	// in storage the holder shares is lost together with the original.
+	ReplicasEnabled bool `yaml:"replicas_enabled"`
+	// ReplicasAllowUnattested lets copies run while the attestation of the other
+	// Task Builders is not checked: every selected Task Builder of a sampled
+	// task can then read its input and output. Test networks only; without it
+	// the start is refused, and in TEE mode it cannot be set. Default false.
+	ReplicasAllowUnattested bool `yaml:"replicas_allow_unattested"`
 	// DataCenters are the S3 gateways, in preference order.
 	DataCenters []AuditDataCenterConfig `yaml:"data_centers"`
 }

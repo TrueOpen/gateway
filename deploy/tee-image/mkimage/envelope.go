@@ -20,6 +20,18 @@ func checkSDKEnvelope(tmpl []byte) error {
 	return nil
 }
 
+// intakeFile is where teeinit writes the order intake switch.
+const intakeFile = "/run/trueopen/order-intake"
+
+// checkIntakeSwitch refuses an image that would take orders as soon as it starts: nobody can log in
+// to it to stop them.
+func checkIntakeSwitch(tmpl []byte) error {
+	if got := setting(tmpl, "dispatch", "intake_file"); got != intakeFile {
+		return fmt.Errorf("nexus.yaml.tmpl: dispatch.intake_file is %q, want %s", got, intakeFile)
+	}
+	return nil
+}
+
 var (
 	topLevelKey  = regexp.MustCompile(`(?m)^[^\s#].*$`)
 	trailingNote = regexp.MustCompile(`\s+#.*$`)
