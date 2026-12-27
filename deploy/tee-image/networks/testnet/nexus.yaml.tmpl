@@ -27,6 +27,8 @@ ingress:
 
 # Dispatch and inline delivery as on the running gateways (2026-12-26).
 dispatch:
+  # Written by teeinit from the attribute trueopen-intake. mkimage refuses an image without it.
+  intake_file: /run/trueopen/order-intake
   record_idle_flush: true
   offer_input_max_bytes: 8388608
   input_refusal_limit: 2

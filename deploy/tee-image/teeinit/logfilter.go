@@ -167,8 +167,8 @@ var nexusRestarts atomic.Int64
 // the VM besides nexus's own public endpoints.
 func heartbeat() {
 	for {
-		logf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s load1=%s log_lines_dropped=%d",
-			firstField("/proc/uptime"), nexusRestarts.Load(), memAvailable(), firstField("/proc/loadavg"), out.droppedLines())
+		logf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s load1=%s log_lines_dropped=%d intake=%s",
+			firstField("/proc/uptime"), nexusRestarts.Load(), memAvailable(), firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
 		for range 12 {
 			reportSockets()
 			time.Sleep(5 * time.Second)

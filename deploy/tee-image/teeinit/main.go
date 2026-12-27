@@ -1,6 +1,6 @@
 // Command teeinit is the only program besides nexus in the TEE Builder image. It runs as PID 1,
 // prepares the machine, and starts nexus. There is no shell, no login, no package manager and no
-// cloud guest agent, and teeinit reads no commands: what an operator can influence is two instance
+// cloud guest agent, and teeinit reads no commands: what an operator can influence is four instance
 // attributes, the sealed key blob on disk, and the network.
 package main
 
@@ -89,6 +89,9 @@ func run() error {
 	if err := writeConfig(inputs); err != nil {
 		return err
 	}
+	intake := newIntakeSwitch()
+	intake.update()
+	go intake.follow()
 	if err := startTunnels(bakedNetwork); err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -149,6 +150,9 @@ type DispatchConfig struct {
 	// and nothing left waiting for a whole record_batch_interval_ms) at once instead of at the
 	// next timer tick; the timer restarts with it, so a burst is still batched. Off by default.
 	RecordIdleFlush bool `yaml:"record_idle_flush"`
+	// IntakeFile names a file that holds "open" or "closed" and decides whether new orders are
+	// taken. With it the Builder starts closed. Empty: no switch, orders are taken.
+	IntakeFile string `yaml:"intake_file"`
 	// MaxOffersOutPerWorker bounds the offers this Builder has out to one Worker at a time: an
 	// order whose candidate already has that many unanswered offers waits, and its ticket (and
 	// with it the accept window) is stamped once one of them is answered or times out. A Worker
@@ -503,6 +507,9 @@ func (c DispatchConfig) Validate() error {
 		if !validRejectRateExemptKey(key) {
 			return fmt.Errorf("dispatch reject_rate_exempt_by_profile key %q must be <model_id as 64 lowercase hex>@<profile_version>", key)
 		}
+	}
+	if c.IntakeFile != "" && !filepath.IsAbs(c.IntakeFile) {
+		return fmt.Errorf("dispatch intake_file must be an absolute path")
 	}
 	switch {
 	case c.HandraiseHeartbeatMs == 0 || c.HandraiseRootIntervalMs == 0:
