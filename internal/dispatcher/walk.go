@@ -399,11 +399,11 @@ func (d *Dispatcher) openRound(ctx context.Context, o *order) (bool, done) {
 	head := d.cfg.Sessions.Head()
 	// The precheck admits an order whose earliest_submit_height is at most one block above the
 	// head, and it is dispatched at once: its record lands at earliest_submit_height at the
-	// earliest anyway. A round never opens earlier, so a root that can prove an omission (at least
-	// two blocks below earliest_submit_height) was signed before the round opened. The cached head
-	// follows the chain's height events, which may trail the chain by a poll interval: the order
-	// parks and asks for a head read, made once its lock is released (readHeadLater); a read that
-	// raises the head tries it again before the next event.
+	// earliest anyway. A round never opens earlier, and a root issued after it carries at least the
+	// height before earliest_submit_height (LatestRootForOrder). The cached head follows the
+	// chain's height events, which may trail the chain by a poll interval: the order parks and asks
+	// for a head read, made once its lock is released (readHeadLater); a read that raises the head
+	// tries it again before the next event.
 	if head+1 < esh {
 		if o.eshWaitSince.IsZero() {
 			o.eshWaitSince = d.clock.Now()
@@ -495,7 +495,7 @@ func (d *Dispatcher) openRound(ctx context.Context, o *order) (bool, done) {
 			stickyDec = stickyDecision{deterministic: sticky}
 		}
 	}
-	root, _ := d.cfg.Handraises.LatestRoot()
+	root, _ := d.cfg.Handraises.LatestRootForOrder(esh)
 	if root != nil && root.Root.GetServiceAuthorizationNonce() != d.cfg.Signer.Key().Nonce {
 		// A cutover just made another key current; the registry signs the same leaves again
 		// under it, and a root of the retired key cannot prove an order at or above the cutover.

@@ -123,6 +123,9 @@ type Config struct {
 	// OnDraining, when set, runs when the drain begins and on every Check while it lasts: it ends
 	// the held takeovers whose entry has not gone out.
 	OnDraining func()
+	// Closed, when set, reports that new work is refused for another reason than a drain (the intake
+	// switch). It neither starts nor ends a drain.
+	Closed func() bool
 	// Now is nil for the system clock.
 	Now func() time.Time
 	Log *slog.Logger
@@ -193,7 +196,12 @@ func New(cfg Config) (*Controller, error) {
 }
 
 // Draining reports whether new work must be refused.
-func (c *Controller) Draining() bool { return c.draining.Load() }
+func (c *Controller) Draining() bool {
+	return c.draining.Load() || c.cfg.Closed != nil && c.cfg.Closed()
+}
+
+// Requested reports whether the operator asked for a drain that has not ended.
+func (c *Controller) Requested() bool { return c.draining.Load() }
 
 // Begin starts a drain, noting the current key binding; a drain under way is kept as it is.
 func (c *Controller) Begin(ctx context.Context) error {
@@ -287,6 +295,9 @@ func (c *Controller) Check(ctx context.Context) Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.st.Draining {
+		if c.Draining() {
+			return c.workPhase(s)
+		}
 		return s
 	}
 	s.Since = time.UnixMilli(c.st.SinceUnixMs)
@@ -310,6 +321,9 @@ func (c *Controller) Check(ctx context.Context) Status {
 	}
 	c.log.Info("drain ended: the new service key is current", "key_nonce", chainKey.AuthorizationNonce)
 	s.Since = time.Time{}
+	if c.Draining() {
+		return c.workPhase(s)
+	}
 	return s
 }
 
