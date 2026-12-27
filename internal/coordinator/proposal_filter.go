@@ -187,7 +187,7 @@ func (s *defaultSubmitter) simulateRetryingSequenceLocked(ctx context.Context, m
 }
 
 func (s *defaultSubmitter) simulateAnyLocked(ctx context.Context, msgAny *anypb.Any) (chaincli.SimResult, error) {
-	raw, err := chaincli.BuildSignedTx(s.signer, s.txParams(), msgAny)
+	raw, err := chaincli.BuildSignedTx(s.signer, simulated(s.txParams(), chaincli.ProtocolFeeExempt(msgAny.GetTypeUrl())), msgAny)
 	if err != nil {
 		return chaincli.SimResult{}, err
 	}

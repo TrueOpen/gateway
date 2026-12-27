@@ -3,7 +3,11 @@ package coordinator
 import (
 	"context"
 	"math/big"
+	"slices"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 
 	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
@@ -90,4 +94,59 @@ func TestFeeIsNeverAboveTheMaximum(t *testing.T) {
 	if fee := sub.txFee(1_000); fee != "5" {
 		t.Fatalf("fee %s, want 5", fee)
 	}
+}
+
+// simulatingChain takes the fee while it simulates, from a signer without a balance.
+type simulatingChain struct {
+	*feeChain
+	t    *testing.T
+	fees []string
+}
+
+func (c *simulatingChain) Simulate(_ context.Context, tx []byte) (chaincli.SimResult, error) {
+	_, fee := feeOf(c.t, tx)
+	c.fees = append(c.fees, fee)
+	if fee != "" {
+		return chaincli.SimResult{Error: "spendable balance 0uusdc is smaller than " + fee + "uusdc: insufficient funds"}, nil
+	}
+	return chaincli.SimResult{OK: true, GasEstimate: 300_000}, nil
+}
+
+// A gateway without a balance gets the gas of its protocol messages: they are simulated without a
+// fee, as they are first sent. Any other message is simulated with its fee.
+func TestProtocolMessagesAreSimulatedWithoutAFee(t *testing.T) {
+	base := newFeeChain(big.NewRat(1, 200))
+	sub, address := feeSubmitter(t, base)
+	chain := &simulatingChain{feeChain: base, t: t}
+	sub.chain = chain
+	ctx := context.Background()
+	for range 2 { // with and without a cached sequence
+		if sim, err := sub.SimulateBatchReceipts(ctx, i3BatchMsg(address)); err != nil || !sim.OK {
+			t.Fatalf("batch: %+v, %v", sim, err)
+		}
+		if err := sub.refreshSequence(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gas := sub.formulaGasLocked(ctx, "MsgRecordDispatch", 200_000, func(p chaincli.TxParams) ([]byte, error) {
+		return chaincli.BuildSignedTx(sub.signer, p, mustAny(t, chaincli.TypeURLMsgBatchSubmitInferReceipts, i3BatchMsg(address)))
+	})
+	if gas <= 200_000 {
+		t.Fatalf("the record is signed with %d gas, not with what the simulation asks for", gas)
+	}
+	if _, err := sub.simulateAnyLocked(ctx, mustAny(t, chaincli.TypeURLMsgUpdateServiceDescriptor, &hubv1.MsgUpdateServiceDescriptor{})); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"", "", "", "5000"}; !slices.Equal(chain.fees, want) {
+		t.Fatalf("simulated fees %q, want %q", chain.fees, want)
+	}
+}
+
+func mustAny(t *testing.T, typeURL string, msg proto.Message) *anypb.Any {
+	t.Helper()
+	packed, err := chaincli.PackAny(typeURL, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return packed
 }

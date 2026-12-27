@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,7 @@ func (s *defaultSubmitter) SimulateShieldBatch(ctx context.Context, msgs []chain
 	if s.signer == nil {
 		return chaincli.SimResult{}, fmt.Errorf("simulate %s: account signer is required", kind)
 	}
+	exempt := !slices.ContainsFunc(msgs, func(m chaincli.ShieldBatchMsg) bool { return !chaincli.ProtocolFeeExempt(m.TypeURL) })
 	params, ok := s.readCachedSequence()
 	if !ok {
 		acc, err := s.chain.AccountInfo(ctx, s.signer.Address())
@@ -106,7 +108,7 @@ func (s *defaultSubmitter) SimulateShieldBatch(ctx context.Context, msgs []chain
 			FeeAmount:     s.txFee(s.chainCfg.GasLimit),
 		}
 	}
-	raw, err := chaincli.BuildShieldBatchTx(s.signer, s.withGas(params, gasLimit), msgs)
+	raw, err := chaincli.BuildShieldBatchTx(s.signer, simulated(s.withGas(params, gasLimit), exempt), msgs)
 	if err != nil {
 		return chaincli.SimResult{}, fmt.Errorf("simulate %s: build tx: %w", kind, err)
 	}
@@ -125,7 +127,7 @@ func (s *defaultSubmitter) SimulateShieldBatch(ctx context.Context, msgs []chain
 		return sim, nil
 	}
 	params.Sequence = retrySeq
-	raw, err = chaincli.BuildShieldBatchTx(s.signer, s.withGas(params, gasLimit), msgs)
+	raw, err = chaincli.BuildShieldBatchTx(s.signer, simulated(s.withGas(params, gasLimit), exempt), msgs)
 	if err != nil {
 		return chaincli.SimResult{}, fmt.Errorf("simulate %s: rebuild tx: %w", kind, err)
 	}

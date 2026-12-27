@@ -135,7 +135,8 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 			return formula
 		}
 	}
-	raw, err := build(s.withGas(s.txParams(), formula))
+	exempt := chaincli.ProtocolFeeExempt("/task.v1." + kind)
+	raw, err := build(simulated(s.withGas(s.txParams(), formula), exempt))
 	if err != nil {
 		return formula
 	}
@@ -144,7 +145,7 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 	sim, err := s.chain.Simulate(simCtx, raw)
 	if err == nil && !sim.OK && strings.Contains(sim.Error, "account sequence mismatch") && s.refreshSequence(simCtx) == nil {
 		// Our cached sequence was behind the node's: once more at the refreshed one.
-		if raw, err = build(s.withGas(s.txParams(), formula)); err != nil {
+		if raw, err = build(simulated(s.withGas(s.txParams(), formula), exempt)); err != nil {
 			return formula
 		}
 		sim, err = s.chain.Simulate(simCtx, raw)
@@ -163,6 +164,16 @@ func (s *defaultSubmitter) formulaGasLocked(ctx context.Context, kind string, fo
 		return estimate
 	}
 	return formula
+}
+
+// simulated is p for a simulation. One of a message the chain may exempt carries no fee, as the
+// message is first sent: a node takes the fee while it simulates, so a signer without a balance
+// would never get an answer.
+func simulated(p chaincli.TxParams, exempt bool) chaincli.TxParams {
+	if exempt {
+		p.FeeAmount = "0"
+	}
+	return p
 }
 
 // withGas sets gasLimit on p unless it is 0, with the fee for it (txFee).
