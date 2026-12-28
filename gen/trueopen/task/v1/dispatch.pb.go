@@ -627,6 +627,13 @@ const (
 	// to deliver V1 audit material (ModelAuditConfigState.v1_audit_material_supported),
 	// so no Worker could upload the material of a sampled task.
 	DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_MODEL_V1_AUDIT_UNSUPPORTED DispatchRejectCodeV1 = 46
+	// A penalty stopped the gateway before the order. Orders from before the stop are
+	// still recorded.
+	DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_GATEWAY_STOPPED DispatchRejectCodeV1 = 47
+	// The Worker has registered max_worker_claims_per_window compensation claims in
+	// the last worker_claim_window_blocks. The claim may be sent again later within
+	// its claim window.
+	DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_COMPENSATION_CLAIM_LIMIT DispatchRejectCodeV1 = 48
 )
 
 // Enum value maps for DispatchRejectCodeV1.
@@ -677,6 +684,8 @@ var (
 		44: "DISPATCH_REJECT_CODE_V1_THIRD_PARTY_VALIDATOR",
 		45: "DISPATCH_REJECT_CODE_V1_ENV_CLASS_NOT_ALLOWED",
 		46: "DISPATCH_REJECT_CODE_V1_MODEL_V1_AUDIT_UNSUPPORTED",
+		47: "DISPATCH_REJECT_CODE_V1_GATEWAY_STOPPED",
+		48: "DISPATCH_REJECT_CODE_V1_COMPENSATION_CLAIM_LIMIT",
 	}
 	DispatchRejectCodeV1_value = map[string]int32{
 		"DISPATCH_REJECT_CODE_V1_UNSPECIFIED":                         0,
@@ -724,6 +733,8 @@ var (
 		"DISPATCH_REJECT_CODE_V1_THIRD_PARTY_VALIDATOR":               44,
 		"DISPATCH_REJECT_CODE_V1_ENV_CLASS_NOT_ALLOWED":               45,
 		"DISPATCH_REJECT_CODE_V1_MODEL_V1_AUDIT_UNSUPPORTED":          46,
+		"DISPATCH_REJECT_CODE_V1_GATEWAY_STOPPED":                     47,
+		"DISPATCH_REJECT_CODE_V1_COMPENSATION_CLAIM_LIMIT":            48,
 	}
 )
 
@@ -2764,7 +2775,7 @@ const file_task_v1_dispatch_proto_rawDesc = "" +
 	";DISPATCH_WINNER_INELIGIBLE_REASON_V1_LIABILITY_INSUFFICIENT\x10\x02\x122\n" +
 	".DISPATCH_WINNER_INELIGIBLE_REASON_V1_UNBONDING\x10\x03\x123\n" +
 	"/DISPATCH_WINNER_INELIGIBLE_REASON_V1_TOMBSTONED\x10\x04\x12?\n" +
-	";DISPATCH_WINNER_INELIGIBLE_REASON_V1_UNSTAKED_INFLIGHT_FULL\x10\x05*\xd3\x12\n" +
+	";DISPATCH_WINNER_INELIGIBLE_REASON_V1_UNSTAKED_INFLIGHT_FULL\x10\x05*\xb6\x13\n" +
 	"\x14DispatchRejectCodeV1\x12'\n" +
 	"#DISPATCH_REJECT_CODE_V1_UNSPECIFIED\x10\x00\x12-\n" +
 	")DISPATCH_REJECT_CODE_V1_BUILDER_NOT_BOUND\x10\x01\x123\n" +
@@ -2811,7 +2822,9 @@ const file_task_v1_dispatch_proto_rawDesc = "" +
 	"*DISPATCH_REJECT_CODE_V1_WORKER_ROLE_LOCKED\x10+\x121\n" +
 	"-DISPATCH_REJECT_CODE_V1_THIRD_PARTY_VALIDATOR\x10,\x121\n" +
 	"-DISPATCH_REJECT_CODE_V1_ENV_CLASS_NOT_ALLOWED\x10-\x126\n" +
-	"2DISPATCH_REJECT_CODE_V1_MODEL_V1_AUDIT_UNSUPPORTED\x10.\"\x04\b%\x10%*4DISPATCH_REJECT_CODE_V1_SERVICE_KEY_ROTATION_PENDINGB7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
+	"2DISPATCH_REJECT_CODE_V1_MODEL_V1_AUDIT_UNSUPPORTED\x10.\x12+\n" +
+	"'DISPATCH_REJECT_CODE_V1_GATEWAY_STOPPED\x10/\x124\n" +
+	"0DISPATCH_REJECT_CODE_V1_COMPENSATION_CLAIM_LIMIT\x100\"\x04\b%\x10%*4DISPATCH_REJECT_CODE_V1_SERVICE_KEY_ROTATION_PENDINGB7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
 
 var (
 	file_task_v1_dispatch_proto_rawDescOnce sync.Once

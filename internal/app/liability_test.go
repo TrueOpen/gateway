@@ -210,3 +210,25 @@ func TestWorkerLiabilityMissingBondTreatedAsZero(t *testing.T) {
 		t.Fatal("expected ErrNotFound bond with active_task_liability_count < cap to be allowed")
 	}
 }
+
+// The bond the chain credits every Worker with covers a Worker without a bond of its own; what its
+// open tasks reserve is taken off, as on the chain.
+func TestWorkerLiabilityCountsTheWaivedBond(t *testing.T) {
+	chain := &fakeLiabilityChain{
+		lp: chaincli.LiabilityParams{MinTaskLiability: 100, TaskLiabilityOrderCoverageBps: 10_000, UnstakedInflightCap: 1, WaivedBond: 1_000},
+		bonds: map[string]*hubv1.ServiceBondState{
+			"none": {ReservedLiability: 600},
+			"own":  {ActiveBond: 500, ReservedLiability: 600},
+		},
+	}
+	wl := newWorkerLiability(chain, chain, func() time.Time { return time.Unix(1000, 0) }, func() uint64 { return 100 })
+	for _, tc := range []struct {
+		operator string
+		value    uint64
+		want     bool
+	}{{"none", 400, true}, {"none", 401, false}, {"own", 900, true}, {"own", 901, false}} {
+		if got := wl.CanTakeOrder(context.Background(), tc.operator, true, tc.value); got != tc.want {
+			t.Fatalf("%s at %d: %v, want %v", tc.operator, tc.value, got, tc.want)
+		}
+	}
+}

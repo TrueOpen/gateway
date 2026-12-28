@@ -62,6 +62,8 @@ type LiabilityParams struct {
 	UnstakedInflightCap           uint32
 	WeightRuleVersion             uint32
 	StakelessAdmission            bool
+	// WaivedBond is the bond the chain credits every Worker with on top of its own.
+	WaivedBond uint64
 }
 
 // PerformanceReader is implemented by clients that can query performance counters, bucket IDs and
@@ -165,6 +167,7 @@ func (c *client) QueryLiabilityParams(ctx context.Context) (LiabilityParams, err
 		UnstakedInflightCap:           dw.GetUnstakedInflightCap(),
 		WeightRuleVersion:             dw.GetWeightRuleVersion(),
 		StakelessAdmission:            dw.GetStakelessAdmission(),
+		WaivedBond:                    waivedBond(p),
 	}, nil
 }
 

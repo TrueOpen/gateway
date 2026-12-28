@@ -225,6 +225,14 @@ const (
 	// MsgSubmitMalformedOpeningVoteProcedure is the fully-qualified name of the Msg's
 	// SubmitMalformedOpeningVote RPC.
 	MsgSubmitMalformedOpeningVoteProcedure = "/task.v1.Msg/SubmitMalformedOpeningVote"
+	// MsgChallengeDispatchInputMismatchProcedure is the fully-qualified name of the Msg's
+	// ChallengeDispatchInputMismatch RPC.
+	MsgChallengeDispatchInputMismatchProcedure = "/task.v1.Msg/ChallengeDispatchInputMismatch"
+	// MsgClaimGatewayFaultPayProcedure is the fully-qualified name of the Msg's ClaimGatewayFaultPay
+	// RPC.
+	MsgClaimGatewayFaultPayProcedure = "/task.v1.Msg/ClaimGatewayFaultPay"
+	// MsgDecideQuotaRefundsProcedure is the fully-qualified name of the Msg's DecideQuotaRefunds RPC.
+	MsgDecideQuotaRefundsProcedure = "/task.v1.Msg/DecideQuotaRefunds"
 )
 
 // MsgClient is a client for the task.v1.Msg service.
@@ -384,6 +392,12 @@ type MsgClient interface {
 	ReportMalformedOpening(context.Context, *connect.Request[v1.MsgReportMalformedOpening]) (*connect.Response[v1.MsgReportMalformedOpeningResponse], error)
 	// SubmitMalformedOpeningVote submits one H+2 Panel member's <0.5s --check-opening-only verdict.
 	SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error)
+	// ChallengeDispatchInputMismatch proves a ticket whose input is not its order's.
+	ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error)
+	// ClaimGatewayFaultPay asks for work a gateway fault left unpaid.
+	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
+	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
+	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
 }
 
 // NewMsgClient constructs a client for the task.v1.Msg service. By default, it uses the Connect
@@ -829,6 +843,24 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("SubmitMalformedOpeningVote")),
 			connect.WithClientOptions(opts...),
 		),
+		challengeDispatchInputMismatch: connect.NewClient[v1.MsgChallengeDispatchInputMismatch, v1.MsgChallengeDispatchInputMismatchResponse](
+			httpClient,
+			baseURL+MsgChallengeDispatchInputMismatchProcedure,
+			connect.WithSchema(msgMethods.ByName("ChallengeDispatchInputMismatch")),
+			connect.WithClientOptions(opts...),
+		),
+		claimGatewayFaultPay: connect.NewClient[v1.MsgClaimGatewayFaultPay, v1.MsgClaimGatewayFaultPayResponse](
+			httpClient,
+			baseURL+MsgClaimGatewayFaultPayProcedure,
+			connect.WithSchema(msgMethods.ByName("ClaimGatewayFaultPay")),
+			connect.WithClientOptions(opts...),
+		),
+		decideQuotaRefunds: connect.NewClient[v1.MsgDecideQuotaRefunds, v1.MsgDecideQuotaRefundsResponse](
+			httpClient,
+			baseURL+MsgDecideQuotaRefundsProcedure,
+			connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -906,6 +938,9 @@ type msgClient struct {
 	submitDLEQFaultProof            *connect.Client[v1.MsgSubmitDLEQFaultProof, v1.MsgSubmitDLEQFaultProofResponse]
 	reportMalformedOpening          *connect.Client[v1.MsgReportMalformedOpening, v1.MsgReportMalformedOpeningResponse]
 	submitMalformedOpeningVote      *connect.Client[v1.MsgSubmitMalformedOpeningVote, v1.MsgSubmitMalformedOpeningVoteResponse]
+	challengeDispatchInputMismatch  *connect.Client[v1.MsgChallengeDispatchInputMismatch, v1.MsgChallengeDispatchInputMismatchResponse]
+	claimGatewayFaultPay            *connect.Client[v1.MsgClaimGatewayFaultPay, v1.MsgClaimGatewayFaultPayResponse]
+	decideQuotaRefunds              *connect.Client[v1.MsgDecideQuotaRefunds, v1.MsgDecideQuotaRefundsResponse]
 }
 
 // UpdateTaskParams calls task.v1.Msg.UpdateTaskParams.
@@ -1268,6 +1303,21 @@ func (c *msgClient) SubmitMalformedOpeningVote(ctx context.Context, req *connect
 	return c.submitMalformedOpeningVote.CallUnary(ctx, req)
 }
 
+// ChallengeDispatchInputMismatch calls task.v1.Msg.ChallengeDispatchInputMismatch.
+func (c *msgClient) ChallengeDispatchInputMismatch(ctx context.Context, req *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error) {
+	return c.challengeDispatchInputMismatch.CallUnary(ctx, req)
+}
+
+// ClaimGatewayFaultPay calls task.v1.Msg.ClaimGatewayFaultPay.
+func (c *msgClient) ClaimGatewayFaultPay(ctx context.Context, req *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error) {
+	return c.claimGatewayFaultPay.CallUnary(ctx, req)
+}
+
+// DecideQuotaRefunds calls task.v1.Msg.DecideQuotaRefunds.
+func (c *msgClient) DecideQuotaRefunds(ctx context.Context, req *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error) {
+	return c.decideQuotaRefunds.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the task.v1.Msg service.
 type MsgHandler interface {
 	// UpdateTaskParams applies one governance Task params version.
@@ -1425,6 +1475,12 @@ type MsgHandler interface {
 	ReportMalformedOpening(context.Context, *connect.Request[v1.MsgReportMalformedOpening]) (*connect.Response[v1.MsgReportMalformedOpeningResponse], error)
 	// SubmitMalformedOpeningVote submits one H+2 Panel member's <0.5s --check-opening-only verdict.
 	SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error)
+	// ChallengeDispatchInputMismatch proves a ticket whose input is not its order's.
+	ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error)
+	// ClaimGatewayFaultPay asks for work a gateway fault left unpaid.
+	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
+	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
+	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1866,6 +1922,24 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("SubmitMalformedOpeningVote")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgChallengeDispatchInputMismatchHandler := connect.NewUnaryHandler(
+		MsgChallengeDispatchInputMismatchProcedure,
+		svc.ChallengeDispatchInputMismatch,
+		connect.WithSchema(msgMethods.ByName("ChallengeDispatchInputMismatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgClaimGatewayFaultPayHandler := connect.NewUnaryHandler(
+		MsgClaimGatewayFaultPayProcedure,
+		svc.ClaimGatewayFaultPay,
+		connect.WithSchema(msgMethods.ByName("ClaimGatewayFaultPay")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgDecideQuotaRefundsHandler := connect.NewUnaryHandler(
+		MsgDecideQuotaRefundsProcedure,
+		svc.DecideQuotaRefunds,
+		connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateTaskParamsProcedure:
@@ -2012,6 +2086,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgReportMalformedOpeningHandler.ServeHTTP(w, r)
 		case MsgSubmitMalformedOpeningVoteProcedure:
 			msgSubmitMalformedOpeningVoteHandler.ServeHTTP(w, r)
+		case MsgChallengeDispatchInputMismatchProcedure:
+			msgChallengeDispatchInputMismatchHandler.ServeHTTP(w, r)
+		case MsgClaimGatewayFaultPayProcedure:
+			msgClaimGatewayFaultPayHandler.ServeHTTP(w, r)
+		case MsgDecideQuotaRefundsProcedure:
+			msgDecideQuotaRefundsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2307,4 +2387,16 @@ func (UnimplementedMsgHandler) ReportMalformedOpening(context.Context, *connect.
 
 func (UnimplementedMsgHandler) SubmitMalformedOpeningVote(context.Context, *connect.Request[v1.MsgSubmitMalformedOpeningVote]) (*connect.Response[v1.MsgSubmitMalformedOpeningVoteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.SubmitMalformedOpeningVote is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ChallengeDispatchInputMismatch(context.Context, *connect.Request[v1.MsgChallengeDispatchInputMismatch]) (*connect.Response[v1.MsgChallengeDispatchInputMismatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ChallengeDispatchInputMismatch is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ClaimGatewayFaultPay is not implemented"))
+}
+
+func (UnimplementedMsgHandler) DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.DecideQuotaRefunds is not implemented"))
 }

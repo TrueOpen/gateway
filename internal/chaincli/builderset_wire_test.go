@@ -112,6 +112,7 @@ func TestBuilderStateHasNoActiveTermAndCarriesServiceKey(t *testing.T) {
 		{number: 13, name: "previous_service_authorization_nonce", kind: protoreflect.Uint64Kind, optional: true},
 		{number: 14, name: "previous_retired_height", kind: protoreflect.Uint64Kind, optional: true},
 		{number: 15, name: "revoked_height", kind: protoreflect.Uint64Kind, optional: true},
+		{number: 16, name: "previous_key_revoked", kind: protoreflect.BoolKind},
 	})
 	if got := string(desc.Fields().ByNumber(5).Enum().FullName()); got != "hub.v1.ServiceKeyStatus" {
 		t.Fatalf("current_service_key_status enum = %q, want hub.v1.ServiceKeyStatus", got)

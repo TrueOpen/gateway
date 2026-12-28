@@ -2,6 +2,7 @@ package chaincli
 
 import (
 	"context"
+	"strconv"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -17,22 +18,58 @@ const WorkerBondOrderValueMultipleField protowire.Number = 29
 
 // WorkerBondMultipleReader is implemented by clients that can read worker_bond_order_value_multiple.
 type WorkerBondMultipleReader interface {
-	QueryWorkerBondOrderValueMultiple(ctx context.Context) (uint32, error)
+	QueryWorkerBondOrderValueMultiple(ctx context.Context) (WorkerBondMultiple, error)
+}
+
+// WorkerBondMultiple is the rule with the bond the chain credits every Worker with on top of its
+// own (no_bond.waived_bond).
+type WorkerBondMultiple struct {
+	Multiple   uint32
+	WaivedBond uint64
 }
 
 // QueryWorkerBondOrderValueMultiple reads worker_bond_order_value_multiple from the Hub
 // parameters; a chain without the parameter answers 0, no rule.
-func (c *client) QueryWorkerBondOrderValueMultiple(ctx context.Context) (uint32, error) {
+func (c *client) QueryWorkerBondOrderValueMultiple(ctx context.Context) (WorkerBondMultiple, error) {
+	resp, err := c.hubQuery.Params(ctx, connect.NewRequest(&hubv1.QueryHubParamsRequest{}))
+	if err != nil {
+		return WorkerBondMultiple{}, applicationQueryError("hub params", err)
+	}
+	params := resp.Msg.GetParams()
+	return WorkerBondMultiple{Multiple: WorkerBondOrderValueMultiple(params.GetService()), WaivedBond: waivedBond(params)}, nil
+}
+
+// WaivedBondReader is implemented by clients that can read no_bond.waived_bond.
+type WaivedBondReader interface {
+	QueryWaivedBond(ctx context.Context) (uint64, error)
+}
+
+// QueryWaivedBond reads no_bond.waived_bond from the Hub parameters: the bond the chain credits
+// every registered Worker with. 0 on a chain where a Worker needs a bond of its own.
+func (c *client) QueryWaivedBond(ctx context.Context) (uint64, error) {
 	resp, err := c.hubQuery.Params(ctx, connect.NewRequest(&hubv1.QueryHubParamsRequest{}))
 	if err != nil {
 		return 0, applicationQueryError("hub params", err)
 	}
-	return WorkerBondOrderValueMultiple(resp.Msg.GetParams().GetService()), nil
+	return waivedBond(resp.Msg.GetParams()), nil
+}
+
+// QueryWaivedBond of the stub reports none.
+func (c *stubClient) QueryWaivedBond(context.Context) (uint64, error) { return 0, nil }
+
+// waivedBond is no_bond.waived_bond of params; an amount that is no u64 counts as none, which
+// only makes the checks stricter than the chain's.
+func waivedBond(params *hubv1.HubParamsV2) uint64 {
+	amount, err := strconv.ParseUint(params.GetNoBond().GetWaivedBond().GetAtomicUnits(), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return amount
 }
 
 // QueryWorkerBondOrderValueMultiple of the stub reports no rule.
-func (c *stubClient) QueryWorkerBondOrderValueMultiple(context.Context) (uint32, error) {
-	return 0, nil
+func (c *stubClient) QueryWorkerBondOrderValueMultiple(context.Context) (WorkerBondMultiple, error) {
+	return WorkerBondMultiple{}, nil
 }
 
 // WorkerBondOrderValueMultiple returns field 29 of a ServiceParamsV1: through its descriptor when

@@ -138,6 +138,10 @@ const (
 	QueryTxPolicyProcedure = "/hub.v1.Query/TxPolicy"
 	// QueryProtocolQuotaProcedure is the fully-qualified name of the Query's ProtocolQuota RPC.
 	QueryProtocolQuotaProcedure = "/hub.v1.Query/ProtocolQuota"
+	// QueryAdmissionCheckProcedure is the fully-qualified name of the Query's AdmissionCheck RPC.
+	QueryAdmissionCheckProcedure = "/hub.v1.Query/AdmissionCheck"
+	// QueryAdmissionChecksProcedure is the fully-qualified name of the Query's AdmissionChecks RPC.
+	QueryAdmissionChecksProcedure = "/hub.v1.Query/AdmissionChecks"
 )
 
 // QueryClient is a client for the hub.v1.Query service.
@@ -254,6 +258,10 @@ type QueryClient interface {
 	TxPolicy(context.Context, *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error)
 	// ProtocolQuota returns what is left of an account's fee-free gas allowance.
 	ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error)
+	// AdmissionCheck returns the admission check of one Worker and model.
+	AdmissionCheck(context.Context, *connect.Request[v1.QueryAdmissionCheckRequest]) (*connect.Response[v1.QueryAdmissionCheckResponse], error)
+	// AdmissionChecks pages the admission checks of one status.
+	AdmissionChecks(context.Context, *connect.Request[v1.QueryAdmissionChecksRequest]) (*connect.Response[v1.QueryAdmissionChecksResponse], error)
 }
 
 // NewQueryClient constructs a client for the hub.v1.Query service. By default, it uses the Connect
@@ -543,6 +551,18 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("ProtocolQuota")),
 			connect.WithClientOptions(opts...),
 		),
+		admissionCheck: connect.NewClient[v1.QueryAdmissionCheckRequest, v1.QueryAdmissionCheckResponse](
+			httpClient,
+			baseURL+QueryAdmissionCheckProcedure,
+			connect.WithSchema(queryMethods.ByName("AdmissionCheck")),
+			connect.WithClientOptions(opts...),
+		),
+		admissionChecks: connect.NewClient[v1.QueryAdmissionChecksRequest, v1.QueryAdmissionChecksResponse](
+			httpClient,
+			baseURL+QueryAdmissionChecksProcedure,
+			connect.WithSchema(queryMethods.ByName("AdmissionChecks")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -594,6 +614,8 @@ type queryClient struct {
 	builderCompensationAccount  *connect.Client[v1.QueryBuilderCompensationAccountRequest, v1.QueryBuilderCompensationAccountResponse]
 	txPolicy                    *connect.Client[v1.QueryTxPolicyRequest, v1.QueryTxPolicyResponse]
 	protocolQuota               *connect.Client[v1.QueryProtocolQuotaRequest, v1.QueryProtocolQuotaResponse]
+	admissionCheck              *connect.Client[v1.QueryAdmissionCheckRequest, v1.QueryAdmissionCheckResponse]
+	admissionChecks             *connect.Client[v1.QueryAdmissionChecksRequest, v1.QueryAdmissionChecksResponse]
 }
 
 // Params calls hub.v1.Query.Params.
@@ -826,6 +848,16 @@ func (c *queryClient) ProtocolQuota(ctx context.Context, req *connect.Request[v1
 	return c.protocolQuota.CallUnary(ctx, req)
 }
 
+// AdmissionCheck calls hub.v1.Query.AdmissionCheck.
+func (c *queryClient) AdmissionCheck(ctx context.Context, req *connect.Request[v1.QueryAdmissionCheckRequest]) (*connect.Response[v1.QueryAdmissionCheckResponse], error) {
+	return c.admissionCheck.CallUnary(ctx, req)
+}
+
+// AdmissionChecks calls hub.v1.Query.AdmissionChecks.
+func (c *queryClient) AdmissionChecks(ctx context.Context, req *connect.Request[v1.QueryAdmissionChecksRequest]) (*connect.Response[v1.QueryAdmissionChecksResponse], error) {
+	return c.admissionChecks.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the hub.v1.Query service.
 type QueryHandler interface {
 	// Params returns Hub parameters.
@@ -940,6 +972,10 @@ type QueryHandler interface {
 	TxPolicy(context.Context, *connect.Request[v1.QueryTxPolicyRequest]) (*connect.Response[v1.QueryTxPolicyResponse], error)
 	// ProtocolQuota returns what is left of an account's fee-free gas allowance.
 	ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error)
+	// AdmissionCheck returns the admission check of one Worker and model.
+	AdmissionCheck(context.Context, *connect.Request[v1.QueryAdmissionCheckRequest]) (*connect.Response[v1.QueryAdmissionCheckResponse], error)
+	// AdmissionChecks pages the admission checks of one status.
+	AdmissionChecks(context.Context, *connect.Request[v1.QueryAdmissionChecksRequest]) (*connect.Response[v1.QueryAdmissionChecksResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1225,6 +1261,18 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("ProtocolQuota")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryAdmissionCheckHandler := connect.NewUnaryHandler(
+		QueryAdmissionCheckProcedure,
+		svc.AdmissionCheck,
+		connect.WithSchema(queryMethods.ByName("AdmissionCheck")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryAdmissionChecksHandler := connect.NewUnaryHandler(
+		QueryAdmissionChecksProcedure,
+		svc.AdmissionChecks,
+		connect.WithSchema(queryMethods.ByName("AdmissionChecks")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/hub.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1319,6 +1367,10 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryTxPolicyHandler.ServeHTTP(w, r)
 		case QueryProtocolQuotaProcedure:
 			queryProtocolQuotaHandler.ServeHTTP(w, r)
+		case QueryAdmissionCheckProcedure:
+			queryAdmissionCheckHandler.ServeHTTP(w, r)
+		case QueryAdmissionChecksProcedure:
+			queryAdmissionChecksHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1510,4 +1562,12 @@ func (UnimplementedQueryHandler) TxPolicy(context.Context, *connect.Request[v1.Q
 
 func (UnimplementedQueryHandler) ProtocolQuota(context.Context, *connect.Request[v1.QueryProtocolQuotaRequest]) (*connect.Response[v1.QueryProtocolQuotaResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.ProtocolQuota is not implemented"))
+}
+
+func (UnimplementedQueryHandler) AdmissionCheck(context.Context, *connect.Request[v1.QueryAdmissionCheckRequest]) (*connect.Response[v1.QueryAdmissionCheckResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.AdmissionCheck is not implemented"))
+}
+
+func (UnimplementedQueryHandler) AdmissionChecks(context.Context, *connect.Request[v1.QueryAdmissionChecksRequest]) (*connect.Response[v1.QueryAdmissionChecksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Query.AdmissionChecks is not implemented"))
 }

@@ -129,6 +129,13 @@ type HardBlocker interface {
 	HardBlocked(ctx context.Context, held map[string]*taskv1.StandingHandraiseV1) (rule2 bool, blocked map[string]bool)
 }
 
+// ServiceStatus names the operators that the chain would refuse as winners because they left service
+// or are paused. Their handraises get admitted=false, so a root does not promise them a place in a
+// roster they cannot be dispatched from.
+type ServiceStatus interface {
+	OutOfService(ctx context.Context, operators []string) map[string]bool
+}
+
 // Options configures a Registry.
 type Options struct {
 	ChainID        string
@@ -145,6 +152,8 @@ type Options struct {
 	RTT RTTSource
 	// HardBlocker, when set, applies the weight-rule-2 on-chain 7-day reject-rate hard block.
 	HardBlocker HardBlocker
+	// Service, when set, is asked for the held operators before each root is issued.
+	Service ServiceStatus
 	// Now is the local clock of handraise TTLs; nil means time.Now.
 	Now func() time.Time
 	Log *slog.Logger
