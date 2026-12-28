@@ -44,6 +44,10 @@ import (
 // takes effect within it.
 const paramsRefreshInterval = time.Minute
 
+// paramsMaxFailedRefreshes is how many refreshes in a row may fail before no new order is taken. The
+// chain announces a height the walk depends on far longer ahead (28,800 blocks).
+const paramsMaxFailedRefreshes = 30
+
 // orderDispatch is the order path of a dispatching Builder: the in-flight ledger, the session
 // cache, the OpenTask precheck that reserves orders in the ledger, the dispatcher that walks them
 // and the recorder that records the accepted ones, with the gate on this Builder's key and
@@ -89,6 +93,8 @@ type orderDispatch struct {
 	Drain  *drain.Controller
 	Intake *ops.Intake
 	params func(context.Context) (orderParams, error)
+	// paramsFailed counts the refreshes of params that failed since the last one that succeeded.
+	paramsFailed int
 	// readSession reads a session from the chain, without the session cache, which would follow
 	// the events of every session another Builder syncs an order of.
 	readSession func(ctx context.Context, sessionID string) (chaincli.SessionState, error)
@@ -474,9 +480,16 @@ func (od *orderDispatch) refreshParams(ctx context.Context) {
 		err = od.Precheck.SetParams(params.precheck)
 	}
 	if err != nil {
-		od.log.Warn("dispatch params not refreshed; the previous ones stay", "err", err)
+		if od.paramsFailed++; od.paramsFailed < paramsMaxFailedRefreshes {
+			od.log.Warn("dispatch params not refreshed; the previous ones stay", "err", err)
+			return
+		}
+		od.Dispatcher.ParamsStale()
+		od.log.Error("dispatch params not refreshed for too long; no new order is taken until they are",
+			"alert", "dispatch_params_stale", "failed_refreshes", od.paramsFailed, "err", err)
 		return
 	}
+	od.paramsFailed = 0
 	od.Dispatcher.SetParams(params.walk)
 	od.Recorder.SetParams(params.record)
 	od.Attempts.SetMaxPrerecordTokens(params.maxPrerecordTokens)

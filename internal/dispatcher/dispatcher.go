@@ -102,6 +102,8 @@ type Params struct {
 	MaxRosterBytes uint64
 	// MaxDrawAttempts is max_weighted_draw_attempts_per_selection.
 	MaxDrawAttempts uint32
+	// FullWalkHeight is full_walk_height, 0 while none is set.
+	FullWalkHeight uint64
 }
 
 // ParamsFromChain takes the walk's params from task params dispatch and weights.
@@ -111,6 +113,7 @@ func ParamsFromChain(dispatch *taskv1.DispatchParamsV1, weights *taskv1.Candidat
 		Sticky:          dispatchdraw.StickyParams{MaxOrders: dispatch.GetStickyMaxOrders(), WindowBlocks: dispatch.GetStickyWindowBlocks()},
 		MaxRosterBytes:  dispatch.GetMaxDispatchRosterBytes(),
 		MaxDrawAttempts: weights.GetMaxWeightedDrawAttemptsPerSelection(),
+		FullWalkHeight:  dispatch.GetFullWalkHeight(),
 	}
 	if p.MaxRosterBytes == 0 || p.MaxDrawAttempts == 0 {
 		return Params{}, fmt.Errorf("dispatch params: max_dispatch_roster_bytes %d and max_weighted_draw_attempts_per_selection %d must be set",
@@ -416,7 +419,9 @@ type Dispatcher struct {
 	log    *slog.Logger
 	clock  Clock
 	params atomic.Pointer[Params]
-	slots  slotBook
+	// paramsStale is set by ParamsStale.
+	paramsStale atomic.Bool
+	slots       slotBook
 	// warming is set while a run of warmPools is under way.
 	warming atomic.Bool
 	// v1Pause is the V1 (model, environment class) dispatch pause gate (v1_pause.go); nil: none.
@@ -536,7 +541,14 @@ func New(cfg Config, params Params) (*Dispatcher, error) {
 func (d *Dispatcher) draining() bool { return d.cfg.Draining != nil && d.cfg.Draining() }
 
 // SetParams replaces the walk's params after a params change on chain.
-func (d *Dispatcher) SetParams(p Params) { d.params.Store(&p) }
+func (d *Dispatcher) SetParams(p Params) {
+	d.params.Store(&p)
+	d.paramsStale.Store(false)
+}
+
+// ParamsStale stops this Builder from taking new orders until SetParams: its params could not be
+// read for so long that the chain may apply others by now.
+func (d *Dispatcher) ParamsStale() { d.paramsStale.Store(true) }
 
 // Start resumes the orders a previous run left (see recover) and hands the accepted ones to the
 // Recorder again.
@@ -704,6 +716,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 	if !ok || entry.TaskHash != o.TaskHash || entry.State != inflight.StateDispatching {
 		return fmt.Errorf("%w: session %s sequence %d", ErrNotReserved, o.SessionID, o.OrderSequence)
 	}
+	if err := d.earlierWalkRefused(ctx, o, signed.GetOrder()); err != nil {
+		return err
+	}
 	windows := d.sessionWindows(ctx, o.SessionID)
 	key := stateKey(o.SessionID, o.OrderSequence)
 	existing := d.get(key)
@@ -728,6 +743,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st.InputTokens = o.InputTokensAttestation
 		st.Phase, st.FailReason, st.NewRound, st.Resent = phaseDispatching, "", true, true
 		st.Accept, st.AcceptDigest, st.Record = nil, nil, nil
+		if st.WalkFromStart = d.walkFromStart(signed.GetOrder()); st.WalkFromStart && !st.stakeless() {
+			st.Cursor = 0
+		}
 		st.Windows = windows
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
 			existing.st = prev
@@ -746,6 +764,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st := &orderState{
 			SessionID: o.SessionID, Sequence: o.OrderSequence, TaskID: o.TaskID, TaskHash: o.TaskHash,
 			SignedOrder: o.SignedOrder, InputTokens: o.InputTokensAttestation, Phase: phaseDispatching, Windows: windows,
+			WalkFromStart: d.walkFromStart(signed.GetOrder()),
 		}
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
 			return err
@@ -788,7 +807,8 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 // the user retries this Builder later, so it is checked before any NO_CAPACITY answer), this
 // Builder's current service key is revoked (revokedKey), its Builder VRF key cannot prove the
 // order's epoch (vrfKeyNotReady), the order retries a failed sequence whose earlier attempts in
-// the same epoch and binding generation used up its members or max_skips (exhaustedRetry), the
+// the same epoch and binding generation used up its members or max_skips (exhaustedRetry) or
+// followed a later walk rule than its own (earlierWalkRefused), the
 // latest handraise root holds no admitted, unexpired handraise with a free slot for the order's
 // profile, or, when an earlier order of the epoch already read the order's pool, no such
 // handraise is a pool member's (the roster would be empty). The pool is not read for Probe:
@@ -796,6 +816,9 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if d.draining() {
 		return fmt.Errorf("%w: %w", dispatchdraw.ErrNoCapacity, ErrDraining)
+	}
+	if d.paramsStale.Load() {
+		return fmt.Errorf("%w: this Builder could not read the chain's dispatch params for too long", dispatchdraw.ErrNoCapacity)
 	}
 	var signed taskv1.SignedOrderV2
 	if err := proto.Unmarshal(o.SignedOrder, &signed); err != nil {
@@ -827,6 +850,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if err := d.cfg.Drawer.Ready(ctx, epoch); err != nil {
 		return vrfKeyNotReady(err)
 	}
+	if err := d.earlierWalkRefused(ctx, o, signed.GetOrder()); err != nil {
+		return err
+	}
 	if err := d.exhaustedRetry(ctx, o, epoch); err != nil {
 		return err
 	}
@@ -850,8 +876,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 
 // exhaustedRetry is Probe's answer to a retry of a failed sequence that is certain to fail at
 // once: a retry in the epoch and binding generation of the earlier attempts continues their
-// cursor and skip count, so once the cursor passed the order's last member, or the skips
-// max_skips, no member is left before the next epoch draws the order afresh
+// cursor and skip count, or starts at rank 0 again without the members asked (walkFromStart), so
+// once no member is left to ask, or the skips passed max_skips, none is before the next epoch draws
+// the order afresh
 // (*dispatchdraw.EpochExhaustedError naming that epoch's first height). A retry in another epoch,
 // of a session bound elsewhere (a takeover) or since bound again, or whose session cannot be
 // read, is left to the walk.
@@ -864,7 +891,10 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 	st := prev.st
 	failed := st.Phase == phaseFailed && st.Epoch != nil && st.Epoch.Number == epoch.Number
 	binding, stored := roundsBinding(st)
-	bound, members, cursor, skips := st.BoundChangeHeight, uint64(len(st.Members)), uint64(st.Cursor), st.Skips
+	var signed taskv1.SignedOrderV2
+	fromStart := proto.Unmarshal(o.SignedOrder, &signed) == nil && d.walkFromStart(signed.GetOrder())
+	bound, members, cursor, left := st.BoundChangeHeight, uint64(len(st.Members)), uint64(st.Cursor), st.membersLeft(fromStart && !st.stakeless())
+	skips := st.skipped(fromStart)
 	stakeless, pass := st.stakeless(), st.Pass
 	summary := st.skipSummary()
 	prev.mu.Unlock()
@@ -878,7 +908,7 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 	switch maxSkips := d.params.Load().MaxSkips; {
 	case skips > maxSkips:
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, skipsExhausted(skips, maxSkips, summary))
-	case cursor >= members && (!stakeless || pass >= 3):
+	case !left && (!stakeless || pass >= 3):
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, membersExhausted(cursor, members, summary))
 	default:
 		return nil

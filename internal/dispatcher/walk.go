@@ -315,8 +315,8 @@ func (d *Dispatcher) step(ctx context.Context, o *order) done {
 			}
 		}
 		params := d.params.Load()
-		if st.Skips > params.MaxSkips {
-			return d.fail(o, d.walkExhausted(ctx, st, skipsExhausted(st.Skips, params.MaxSkips, st.skipSummary())))
+		if skips := st.skipped(st.WalkFromStart); skips > params.MaxSkips {
+			return d.fail(o, d.walkExhausted(ctx, st, skipsExhausted(skips, params.MaxSkips, st.skipSummary())))
 		}
 		cand, ok := nextUntried(o.draw, o.roster, st.Cursor, st)
 		if !ok {
@@ -329,6 +329,11 @@ func (d *Dispatcher) step(ctx context.Context, o *order) done {
 			}
 			members := uint64(len(o.draw.Members))
 			d.cfg.Metrics.Add(opsmetrics.CounterSkips, opsmetrics.SkipNotInRoster, members-min(uint64(st.Cursor), members))
+			if st.WalkFromStart && !st.stakeless() && st.membersLeft(true) {
+				// A member not asked yet may be free in the next round: the order can be sent again
+				// in this epoch.
+				return d.fail(o, fmt.Errorf("%w: no member of the roster is left to ask (%s)", dispatchdraw.ErrNoCapacity, st.skipSummary()))
+			}
 			return d.fail(o, d.walkExhausted(ctx, st, membersExhausted(uint64(st.Cursor), members, st.skipSummary())))
 		}
 		notInRoster := uint64(cand.Rank - min(cand.Rank, st.Cursor))

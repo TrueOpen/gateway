@@ -412,6 +412,8 @@ func TestNodeOperatorIdentityFieldContract(t *testing.T) {
 		{message: "task.v1.DispatchParamsV1", number: 23, name: "max_order_lifetime_blocks", kind: protoreflect.Uint64Kind},
 		// How long an accept is good for, and the Worker's own record window after it.
 		{message: "task.v1.DispatchParamsV1", number: 24, name: "accept_expiry_blocks", kind: protoreflect.Uint64Kind},
+		{message: "task.v1.DispatchParamsV1", number: 31, name: "full_walk_height", kind: protoreflect.Uint64Kind},
+		{message: "task.v1.DispatchRecordV1", number: 23, name: "walk_rule", kind: protoreflect.Uint32Kind},
 		{message: "task.v1.QuerySessionResponse", number: 2, name: "params", kind: protoreflect.MessageKind},
 		{message: "task.v1.QuerySessionResponse", number: 3, name: "params_version", kind: protoreflect.Uint64Kind},
 		{message: "task.v1.QuerySessionResponse", number: 4, absent: true},
