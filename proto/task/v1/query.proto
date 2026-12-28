@@ -175,6 +175,9 @@ service Query {
   rpc QuotaOvercharge(QueryQuotaOverchargeRequest) returns (QueryQuotaOverchargeResponse);
   // PenaltyHoldCount returns how many holds of an account ran out undecided.
   rpc PenaltyHoldCount(QueryPenaltyHoldCountRequest) returns (QueryPenaltyHoldCountResponse);
+  // GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+  // the chain, by settlement period in ascending order.
+  rpc GatewayReceiptCounts(QueryGatewayReceiptCountsRequest) returns (QueryGatewayReceiptCountsResponse);
 }
 
 // Fresh Phase 0 has no settlement preview, challenge-id, proof, opening, or

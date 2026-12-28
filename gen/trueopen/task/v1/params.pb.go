@@ -1098,6 +1098,12 @@ type VerificationParamsV1 struct {
 	WithdrawHoldMaxBlocks uint64 `protobuf:"varint,236,opt,name=withdraw_hold_max_blocks,json=withdrawHoldMaxBlocks,proto3" json:"withdraw_hold_max_blocks,omitempty"`
 	// Longest time a penalty of the whole bond holds it. Positive exactly when 236 is.
 	PenaltyLockMaxBlocks uint64 `protobuf:"varint,237,opt,name=penalty_lock_max_blocks,json=penaltyLockMaxBlocks,proto3" json:"penalty_lock_max_blocks,omitempty"`
+	// A receipt the Worker submitted after the Task Builders' window waits this
+	// many blocks for the recording Task Builder's check; without one the user is
+	// refunded and nothing is audited (ReceiptConfirmationV1). Framed in the
+	// params hash only when it is set, and frozen per task.
+	// 0 exactly when receipt_worker_window_blocks is 0, otherwise 150..43200.
+	ReceiptPendingBlocks uint64 `protobuf:"varint,238,opt,name=receipt_pending_blocks,json=receiptPendingBlocks,proto3" json:"receipt_pending_blocks,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -2030,6 +2036,13 @@ func (x *VerificationParamsV1) GetWithdrawHoldMaxBlocks() uint64 {
 func (x *VerificationParamsV1) GetPenaltyLockMaxBlocks() uint64 {
 	if x != nil {
 		return x.PenaltyLockMaxBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetReceiptPendingBlocks() uint64 {
+	if x != nil {
+		return x.ReceiptPendingBlocks
 	}
 	return 0
 }
@@ -3443,7 +3456,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\ak_stake\x18\t \x01(\rR\x06kStake\x127\n" +
 	"\x18candidate_weight_ppm_max\x18\n" +
 	" \x01(\rR\x15candidateWeightPpmMax\x12U\n" +
-	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\xc2A\n" +
+	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\xf9A\n" +
 	"\x14VerificationParamsV1\x12B\n" +
 	"\x1eworker_infer_timeout_slash_bps\x18\x01 \x01(\rR\x1aworkerInferTimeoutSlashBps\x12D\n" +
 	"\x1fresult_reveal_missing_slash_bps\x18\x04 \x01(\rR\x1bresultRevealMissingSlashBps\x125\n" +
@@ -3573,7 +3586,8 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"!infer_timeout_pause_window_blocks\x18\xea\x01 \x01(\x04R\x1dinferTimeoutPauseWindowBlocks\x12<\n" +
 	"\x1ainfer_timeout_pause_blocks\x18\xeb\x01 \x01(\x04R\x17inferTimeoutPauseBlocks\x128\n" +
 	"\x18withdraw_hold_max_blocks\x18\xec\x01 \x01(\x04R\x15withdrawHoldMaxBlocks\x126\n" +
-	"\x17penalty_lock_max_blocks\x18\xed\x01 \x01(\x04R\x14penaltyLockMaxBlocksJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
+	"\x17penalty_lock_max_blocks\x18\xed\x01 \x01(\x04R\x14penaltyLockMaxBlocks\x125\n" +
+	"\x16receipt_pending_blocks\x18\xee\x01 \x01(\x04R\x14receiptPendingBlocksJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
 	"\x15EvidenceLimitParamsV1\x12A\n" +
 	"\x1dmax_evidence_retention_blocks\x18\x02 \x01(\x04R\x1amaxEvidenceRetentionBlocks\x12Y\n" +
 	"*max_infer_evidence_commitments_per_receipt\x18\x03 \x01(\rR%maxInferEvidenceCommitmentsPerReceipt\x12J\n" +

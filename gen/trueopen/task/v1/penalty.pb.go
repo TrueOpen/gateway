@@ -631,6 +631,7 @@ type InferTimeoutEntryV1 struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Height         uint64                 `protobuf:"varint,1,opt,name=height,proto3" json:"height,omitempty"`
 	GatewayAddress string                 `protobuf:"bytes,2,opt,name=gateway_address,json=gatewayAddress,proto3" json:"gateway_address,omitempty"`
+	TaskId         []byte                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -677,6 +678,13 @@ func (x *InferTimeoutEntryV1) GetGatewayAddress() string {
 		return x.GatewayAddress
 	}
 	return ""
+}
+
+func (x *InferTimeoutEntryV1) GetTaskId() []byte {
+	if x != nil {
+		return x.TaskId
+	}
+	return nil
 }
 
 // QuotaOverchargeState is one task whose channel quota could not be read when it
@@ -1699,6 +1707,76 @@ func (x *EventPenaltyLockReleased) GetVerifierPenaltyId() uint64 {
 	return 0
 }
 
+// EventInferTimeoutPaused is emitted when unfinished orders stop new ones for a
+// GPU node. timeouts are the orders that were counted.
+type EventInferTimeoutPaused struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	WorkerAddress     string                 `protobuf:"bytes,1,opt,name=worker_address,json=workerAddress,proto3" json:"worker_address,omitempty"`
+	Height            uint64                 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
+	PausedUntilHeight uint64                 `protobuf:"varint,3,opt,name=paused_until_height,json=pausedUntilHeight,proto3" json:"paused_until_height,omitempty"`
+	Timeouts          []*InferTimeoutEntryV1 `protobuf:"bytes,4,rep,name=timeouts,proto3" json:"timeouts,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *EventInferTimeoutPaused) Reset() {
+	*x = EventInferTimeoutPaused{}
+	mi := &file_task_v1_penalty_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventInferTimeoutPaused) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventInferTimeoutPaused) ProtoMessage() {}
+
+func (x *EventInferTimeoutPaused) ProtoReflect() protoreflect.Message {
+	mi := &file_task_v1_penalty_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventInferTimeoutPaused.ProtoReflect.Descriptor instead.
+func (*EventInferTimeoutPaused) Descriptor() ([]byte, []int) {
+	return file_task_v1_penalty_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *EventInferTimeoutPaused) GetWorkerAddress() string {
+	if x != nil {
+		return x.WorkerAddress
+	}
+	return ""
+}
+
+func (x *EventInferTimeoutPaused) GetHeight() uint64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *EventInferTimeoutPaused) GetPausedUntilHeight() uint64 {
+	if x != nil {
+		return x.PausedUntilHeight
+	}
+	return 0
+}
+
+func (x *EventInferTimeoutPaused) GetTimeouts() []*InferTimeoutEntryV1 {
+	if x != nil {
+		return x.Timeouts
+	}
+	return nil
+}
+
 // EventQuotaOvercharge is emitted on every change of a QuotaOverchargeState.
 type EventQuotaOvercharge struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
@@ -1712,7 +1790,7 @@ type EventQuotaOvercharge struct {
 
 func (x *EventQuotaOvercharge) Reset() {
 	*x = EventQuotaOvercharge{}
-	mi := &file_task_v1_penalty_proto_msgTypes[23]
+	mi := &file_task_v1_penalty_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1724,7 +1802,7 @@ func (x *EventQuotaOvercharge) String() string {
 func (*EventQuotaOvercharge) ProtoMessage() {}
 
 func (x *EventQuotaOvercharge) ProtoReflect() protoreflect.Message {
-	mi := &file_task_v1_penalty_proto_msgTypes[23]
+	mi := &file_task_v1_penalty_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1737,7 +1815,7 @@ func (x *EventQuotaOvercharge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventQuotaOvercharge.ProtoReflect.Descriptor instead.
 func (*EventQuotaOvercharge) Descriptor() ([]byte, []int) {
-	return file_task_v1_penalty_proto_rawDescGZIP(), []int{23}
+	return file_task_v1_penalty_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *EventQuotaOvercharge) GetTaskId() []byte {
@@ -1817,10 +1895,11 @@ const file_task_v1_penalty_proto_rawDesc = "" +
 	"\x16InferTimeoutPauseState\x12%\n" +
 	"\x0eworker_address\x18\x01 \x01(\tR\rworkerAddress\x126\n" +
 	"\aentries\x18\x02 \x03(\v2\x1c.task.v1.InferTimeoutEntryV1R\aentries\x12.\n" +
-	"\x13paused_until_height\x18\x03 \x01(\x04R\x11pausedUntilHeight\"V\n" +
+	"\x13paused_until_height\x18\x03 \x01(\x04R\x11pausedUntilHeight\"o\n" +
 	"\x13InferTimeoutEntryV1\x12\x16\n" +
 	"\x06height\x18\x01 \x01(\x04R\x06height\x12'\n" +
-	"\x0fgateway_address\x18\x02 \x01(\tR\x0egatewayAddress\"\xcd\x04\n" +
+	"\x0fgateway_address\x18\x02 \x01(\tR\x0egatewayAddress\x12\x17\n" +
+	"\atask_id\x18\x03 \x01(\fR\x06taskId\"\xcd\x04\n" +
 	"\x14QuotaOverchargeState\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12#\n" +
 	"\rpayer_address\x18\x02 \x01(\tR\fpayerAddress\x12\x1b\n" +
@@ -1890,7 +1969,12 @@ const file_task_v1_penalty_proto_rawDesc = "" +
 	"\teffect_id\x18\x01 \x01(\x04R\beffectId\x12)\n" +
 	"\x10operator_address\x18\x02 \x01(\tR\x0foperatorAddress\x126\n" +
 	"\rlocked_amount\x18\x03 \x01(\v2\x11.shared.v1.AmountR\flockedAmount\x12.\n" +
-	"\x13verifier_penalty_id\x18\x04 \x01(\x04R\x11verifierPenaltyId\"\xb9\x01\n" +
+	"\x13verifier_penalty_id\x18\x04 \x01(\x04R\x11verifierPenaltyId\"\xc2\x01\n" +
+	"\x17EventInferTimeoutPaused\x12%\n" +
+	"\x0eworker_address\x18\x01 \x01(\tR\rworkerAddress\x12\x16\n" +
+	"\x06height\x18\x02 \x01(\x04R\x06height\x12.\n" +
+	"\x13paused_until_height\x18\x03 \x01(\x04R\x11pausedUntilHeight\x128\n" +
+	"\btimeouts\x18\x04 \x03(\v2\x1c.task.v1.InferTimeoutEntryV1R\btimeouts\"\xb9\x01\n" +
 	"\x14EventQuotaOvercharge\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12#\n" +
 	"\rpayer_address\x18\x02 \x01(\tR\fpayerAddress\x128\n" +
@@ -1917,7 +2001,7 @@ func file_task_v1_penalty_proto_rawDescGZIP() []byte {
 }
 
 var file_task_v1_penalty_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_task_v1_penalty_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_task_v1_penalty_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_task_v1_penalty_proto_goTypes = []any{
 	(QuotaOverchargeStatusV1)(0),                      // 0: task.v1.QuotaOverchargeStatusV1
 	(*EmissionRevocationState)(nil),                   // 1: task.v1.EmissionRevocationState
@@ -1943,31 +2027,32 @@ var file_task_v1_penalty_proto_goTypes = []any{
 	(*QueryPenaltyHoldCountResponse)(nil),             // 21: task.v1.QueryPenaltyHoldCountResponse
 	(*EventPenaltyHoldExpired)(nil),                   // 22: task.v1.EventPenaltyHoldExpired
 	(*EventPenaltyLockReleased)(nil),                  // 23: task.v1.EventPenaltyLockReleased
-	(*EventQuotaOvercharge)(nil),                      // 24: task.v1.EventQuotaOvercharge
-	(*v1.Amount)(nil),                                 // 25: shared.v1.Amount
-	(DispatchBasisKindV1)(0),                          // 26: task.v1.DispatchBasisKindV1
-	(*DispatchTicketV1)(nil),                          // 27: task.v1.DispatchTicketV1
-	(*SignedOrderV2)(nil),                             // 28: task.v1.SignedOrderV2
-	(*DispatchChallengeState)(nil),                    // 29: task.v1.DispatchChallengeState
-	(v1.MutationStatusV1)(0),                          // 30: shared.v1.MutationStatusV1
-	(*DispatchAcceptV1)(nil),                          // 31: task.v1.DispatchAcceptV1
-	(*InferReceiptV3)(nil),                            // 32: task.v1.InferReceiptV3
+	(*EventInferTimeoutPaused)(nil),                   // 24: task.v1.EventInferTimeoutPaused
+	(*EventQuotaOvercharge)(nil),                      // 25: task.v1.EventQuotaOvercharge
+	(*v1.Amount)(nil),                                 // 26: shared.v1.Amount
+	(DispatchBasisKindV1)(0),                          // 27: task.v1.DispatchBasisKindV1
+	(*DispatchTicketV1)(nil),                          // 28: task.v1.DispatchTicketV1
+	(*SignedOrderV2)(nil),                             // 29: task.v1.SignedOrderV2
+	(*DispatchChallengeState)(nil),                    // 30: task.v1.DispatchChallengeState
+	(v1.MutationStatusV1)(0),                          // 31: shared.v1.MutationStatusV1
+	(*DispatchAcceptV1)(nil),                          // 32: task.v1.DispatchAcceptV1
+	(*InferReceiptV3)(nil),                            // 33: task.v1.InferReceiptV3
 }
 var file_task_v1_penalty_proto_depIdxs = []int32{
 	2,  // 0: task.v1.EmissionRevocationState.flow:type_name -> task.v1.RecordedOrderFlowV1
-	25, // 1: task.v1.RecordedOrderFlowV1.compute_amount:type_name -> shared.v1.Amount
-	25, // 2: task.v1.RecordedOrderFlowV1.inference_fee:type_name -> shared.v1.Amount
-	25, // 3: task.v1.RecordedOrderFlowV1.gateway_amount:type_name -> shared.v1.Amount
-	26, // 4: task.v1.RecordedOrderFlowV1.basis:type_name -> task.v1.DispatchBasisKindV1
-	25, // 5: task.v1.RevocationAnchorState.worker_fee_max:type_name -> shared.v1.Amount
-	25, // 6: task.v1.GatewayFaultPayClaimState.amount:type_name -> shared.v1.Amount
+	26, // 1: task.v1.RecordedOrderFlowV1.compute_amount:type_name -> shared.v1.Amount
+	26, // 2: task.v1.RecordedOrderFlowV1.inference_fee:type_name -> shared.v1.Amount
+	26, // 3: task.v1.RecordedOrderFlowV1.gateway_amount:type_name -> shared.v1.Amount
+	27, // 4: task.v1.RecordedOrderFlowV1.basis:type_name -> task.v1.DispatchBasisKindV1
+	26, // 5: task.v1.RevocationAnchorState.worker_fee_max:type_name -> shared.v1.Amount
+	26, // 6: task.v1.GatewayFaultPayClaimState.amount:type_name -> shared.v1.Amount
 	7,  // 7: task.v1.InferTimeoutPauseState.entries:type_name -> task.v1.InferTimeoutEntryV1
 	0,  // 8: task.v1.QuotaOverchargeState.status:type_name -> task.v1.QuotaOverchargeStatusV1
-	25, // 9: task.v1.QuotaOverchargeState.over_quota_amount:type_name -> shared.v1.Amount
-	25, // 10: task.v1.QuotaOverchargeState.max_refund_amount:type_name -> shared.v1.Amount
-	25, // 11: task.v1.QuotaOverchargeState.refund_amount:type_name -> shared.v1.Amount
-	25, // 12: task.v1.QuotaOverchargeState.channel_quota:type_name -> shared.v1.Amount
-	25, // 13: task.v1.QuotaOverchargeState.channel_used:type_name -> shared.v1.Amount
+	26, // 9: task.v1.QuotaOverchargeState.over_quota_amount:type_name -> shared.v1.Amount
+	26, // 10: task.v1.QuotaOverchargeState.max_refund_amount:type_name -> shared.v1.Amount
+	26, // 11: task.v1.QuotaOverchargeState.refund_amount:type_name -> shared.v1.Amount
+	26, // 12: task.v1.QuotaOverchargeState.channel_quota:type_name -> shared.v1.Amount
+	26, // 13: task.v1.QuotaOverchargeState.channel_used:type_name -> shared.v1.Amount
 	1,  // 14: task.v1.PenaltyRulesGenesisState.emission_revocations:type_name -> task.v1.EmissionRevocationState
 	3,  // 15: task.v1.PenaltyRulesGenesisState.revocation_anchors:type_name -> task.v1.RevocationAnchorState
 	4,  // 16: task.v1.PenaltyRulesGenesisState.gateway_fault_pay_claims:type_name -> task.v1.GatewayFaultPayClaimState
@@ -1975,27 +2060,28 @@ var file_task_v1_penalty_proto_depIdxs = []int32{
 	6,  // 18: task.v1.PenaltyRulesGenesisState.infer_timeout_pauses:type_name -> task.v1.InferTimeoutPauseState
 	8,  // 19: task.v1.PenaltyRulesGenesisState.quota_overcharges:type_name -> task.v1.QuotaOverchargeState
 	9,  // 20: task.v1.PenaltyRulesGenesisState.penalty_hold_counts:type_name -> task.v1.PenaltyHoldCountState
-	27, // 21: task.v1.MsgChallengeDispatchInputMismatch.ticket:type_name -> task.v1.DispatchTicketV1
-	28, // 22: task.v1.MsgChallengeDispatchInputMismatch.order:type_name -> task.v1.SignedOrderV2
-	29, // 23: task.v1.MsgChallengeDispatchInputMismatchResponse.challenge:type_name -> task.v1.DispatchChallengeState
-	30, // 24: task.v1.MsgChallengeDispatchInputMismatchResponse.status:type_name -> shared.v1.MutationStatusV1
-	27, // 25: task.v1.MsgClaimGatewayFaultPay.ticket:type_name -> task.v1.DispatchTicketV1
-	31, // 26: task.v1.MsgClaimGatewayFaultPay.accept:type_name -> task.v1.DispatchAcceptV1
-	32, // 27: task.v1.MsgClaimGatewayFaultPay.receipt:type_name -> task.v1.InferReceiptV3
-	25, // 28: task.v1.MsgClaimGatewayFaultPayResponse.amount:type_name -> shared.v1.Amount
-	30, // 29: task.v1.MsgClaimGatewayFaultPayResponse.status:type_name -> shared.v1.MutationStatusV1
-	25, // 30: task.v1.QuotaRefundItemV1.amount:type_name -> shared.v1.Amount
+	28, // 21: task.v1.MsgChallengeDispatchInputMismatch.ticket:type_name -> task.v1.DispatchTicketV1
+	29, // 22: task.v1.MsgChallengeDispatchInputMismatch.order:type_name -> task.v1.SignedOrderV2
+	30, // 23: task.v1.MsgChallengeDispatchInputMismatchResponse.challenge:type_name -> task.v1.DispatchChallengeState
+	31, // 24: task.v1.MsgChallengeDispatchInputMismatchResponse.status:type_name -> shared.v1.MutationStatusV1
+	28, // 25: task.v1.MsgClaimGatewayFaultPay.ticket:type_name -> task.v1.DispatchTicketV1
+	32, // 26: task.v1.MsgClaimGatewayFaultPay.accept:type_name -> task.v1.DispatchAcceptV1
+	33, // 27: task.v1.MsgClaimGatewayFaultPay.receipt:type_name -> task.v1.InferReceiptV3
+	26, // 28: task.v1.MsgClaimGatewayFaultPayResponse.amount:type_name -> shared.v1.Amount
+	31, // 29: task.v1.MsgClaimGatewayFaultPayResponse.status:type_name -> shared.v1.MutationStatusV1
+	26, // 30: task.v1.QuotaRefundItemV1.amount:type_name -> shared.v1.Amount
 	15, // 31: task.v1.MsgDecideQuotaRefunds.items:type_name -> task.v1.QuotaRefundItemV1
 	8,  // 32: task.v1.QueryQuotaOverchargeResponse.overcharge:type_name -> task.v1.QuotaOverchargeState
 	9,  // 33: task.v1.QueryPenaltyHoldCountResponse.count:type_name -> task.v1.PenaltyHoldCountState
-	25, // 34: task.v1.EventPenaltyLockReleased.locked_amount:type_name -> shared.v1.Amount
-	0,  // 35: task.v1.EventQuotaOvercharge.status:type_name -> task.v1.QuotaOverchargeStatusV1
-	25, // 36: task.v1.EventQuotaOvercharge.amount:type_name -> shared.v1.Amount
-	37, // [37:37] is the sub-list for method output_type
-	37, // [37:37] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	26, // 34: task.v1.EventPenaltyLockReleased.locked_amount:type_name -> shared.v1.Amount
+	7,  // 35: task.v1.EventInferTimeoutPaused.timeouts:type_name -> task.v1.InferTimeoutEntryV1
+	0,  // 36: task.v1.EventQuotaOvercharge.status:type_name -> task.v1.QuotaOverchargeStatusV1
+	26, // 37: task.v1.EventQuotaOvercharge.amount:type_name -> shared.v1.Amount
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_task_v1_penalty_proto_init() }
@@ -2015,7 +2101,7 @@ func file_task_v1_penalty_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_task_v1_penalty_proto_rawDesc), len(file_task_v1_penalty_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

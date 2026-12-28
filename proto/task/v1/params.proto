@@ -485,6 +485,13 @@ message VerificationParamsV1 {
   uint64 withdraw_hold_max_blocks = 236;
   // Longest time a penalty of the whole bond holds it. Positive exactly when 236 is.
   uint64 penalty_lock_max_blocks = 237;
+
+  // A receipt the Worker submitted after the Task Builders' window waits this
+  // many blocks for the recording Task Builder's check; without one the user is
+  // refunded and nothing is audited (ReceiptConfirmationV1). Framed in the
+  // params hash only when it is set, and frozen per task.
+  // 0 exactly when receipt_worker_window_blocks is 0, otherwise 150..43200.
+  uint64 receipt_pending_blocks = 238;
 }
 
 // EvidenceLimitParamsV1 bounds evidence payloads and supported version catalogs.
