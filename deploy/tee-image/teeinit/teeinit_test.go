@@ -14,6 +14,8 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -254,6 +256,37 @@ func TestTunnelOnlyReachesPinnedNodes(t *testing.T) {
 	}
 	if got := read(fake); got != "" {
 		t.Fatalf("node with another key was accepted: %q", got)
+	}
+}
+
+// The node closes a keep-alive connection that has been idle for 10 seconds. nexus must see that at
+// once: a connection that looks open and leads nowhere swallows the next request sent on it.
+func TestTunnelPassesOnTheNodesClose(t *testing.T) {
+	node := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	node.Config.IdleTimeout = 200 * time.Millisecond
+	node.StartTLS()
+	defer node.Close()
+	pin := sha256.Sum256(node.Certificate().RawSubjectPublicKeyInfo)
+	tun := &tunnel{ALPN: []string{"http/1.1"}, remote: remote{Addr: node.Listener.Addr().String(), SPKISHA256: hex.EncodeToString(pin[:])}}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go tun.serve(l)
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 1500 * time.Millisecond}
+	defer client.CloseIdleConnections()
+	for i := range 3 {
+		if i > 0 {
+			time.Sleep(600 * time.Millisecond)
+		}
+		start := time.Now()
+		resp, err := client.Get("http://" + l.Addr().String())
+		if err != nil {
+			t.Fatalf("request %d after %s: %v", i, time.Since(start), err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
 	}
 }
 

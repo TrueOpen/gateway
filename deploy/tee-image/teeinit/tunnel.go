@@ -133,14 +133,20 @@ func (t *tunnel) handle(local net.Conn) {
 		return
 	}
 	defer up.Close()
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(up, local); _ = up.CloseWrite(); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(local, up); done <- struct{}{} }()
-	<-done
-	// Give the other direction a moment to finish; HTTP/2 and WebSocket peers close both.
+	down := make(chan struct{})
+	go func() { _, _ = io.Copy(local, up); close(down) }()
+	sent := make(chan struct{})
+	go func() { _, _ = io.Copy(up, local); _ = up.CloseWrite(); close(sent) }()
+	// When the node is done, nothing more can come: close towards nexus at once. Left open, the
+	// connection stays in nexus's pool and swallows the next request sent on it.
 	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-down:
+	case <-sent:
+		// nexus is done sending; an answer may still be on its way.
+		select {
+		case <-down:
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 
