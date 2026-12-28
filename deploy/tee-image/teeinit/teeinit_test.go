@@ -233,7 +233,7 @@ func TestTunnelOnlyReachesPinnedNodes(t *testing.T) {
 	genuine, fake := tlsEcho(t, "genuine"), tlsEcho(t, "fake")
 	fake.SPKISHA256 = genuine.SPKISHA256
 	read := func(node remote) string {
-		tun := &tunnel{ALPN: []string{"h2"}, Remote: node}
+		tun := &tunnel{ALPN: []string{"h2"}, remote: node}
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -259,13 +259,21 @@ func TestTunnelOnlyReachesPinnedNodes(t *testing.T) {
 
 func TestNetworkConfigIsStrict(t *testing.T) {
 	pin := strings.Repeat("ab", 32)
-	good := `{"tunnels":[{"listen":"127.0.0.1:9090","alpn":["h2"],"remote":{"addr":"n:9090","spki_sha256":"` + pin + `"}}]}`
-	if _, err := loadNetwork([]byte(good)); err != nil {
+	good := `{"nodes":{"a":{"host":"n","spki_sha256":"` + pin + `"}},` +
+		`"tunnels":[{"listen":"127.0.0.1:9090","alpn":["h2"],"node":"a","port":9443}]}`
+	cfg, err := loadNetwork([]byte(good))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got := cfg.Tunnels[0].remote; got != (remote{Addr: "n:9443", SPKISHA256: pin}) {
+		t.Fatalf("the tunnel leads to %+v", got)
 	}
 	for _, bad := range []string{
 		`{}`, strings.Replace(good, "127.0.0.1", "0.0.0.0", 1), strings.Replace(good, pin, "", 1),
-		strings.Replace(good, "n:9090", "n", 1), strings.Replace(good, `"alpn"`, `"insecure":true,"alpn"`, 1),
+		strings.Replace(good, `"host":"n"`, `"host":"n:9443"`, 1), strings.Replace(good, `"host":"n"`, `"host":""`, 1),
+		strings.Replace(good, `"node":"a"`, `"node":"b"`, 1), strings.Replace(good, `,"port":9443`, "", 1),
+		strings.Replace(good, `{"a":`, `{"unused":{"host":"m","spki_sha256":"`+pin+`"},"a":`, 1),
+		strings.Replace(good, `"alpn"`, `"insecure":true,"alpn"`, 1),
 	} {
 		if _, err := loadNetwork([]byte(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
