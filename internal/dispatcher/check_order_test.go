@@ -88,6 +88,46 @@ func TestCheckOrderWithoutWaitingWorkers(t *testing.T) {
 	}
 }
 
+type panicking struct{}
+
+func (panicking) Waiting(context.Context, string) ([]string, error) { panic("boom") }
+
+// A panic in the draw of a check order fails that order, also when it is taken up again after a
+// restart, and leaves the others alone.
+func TestAPanicInTheDrawOfACheckOrderFailsOnlyIt(t *testing.T) {
+	model := hex.EncodeToString(testModel[:])
+	e := checkEnv(t, waitingFor{model: {op3}})
+	check := e.order(e.session(0xaa, 0), 0, 1)
+	e.d.cfg.CheckOrders = panicking{}
+	e.dispatch(check)
+	if len(e.streams.offers()) != 0 || e.ledgerState(check) != inflight.StateFailed {
+		t.Fatalf("offers = %d, state = %v", len(e.streams.offers()), e.ledgerState(check))
+	}
+	e.restartChecks(panicking{})
+	e.orderTerms = nil
+	e.dispatch(e.order(e.session(0xab, 0), 0, 2))
+	if n := len(e.streams.offers()); n != 1 {
+		t.Fatalf("%d offers, want the ordinary order offered", n)
+	}
+
+	// The same for the drawer itself.
+	e = checkEnv(t, waitingFor{model: {op3}})
+	e.d.cfg.Drawer = panickingDrawer{e.drawer}
+	check = e.order(e.session(0xaa, 0), 0, 1)
+	e.dispatch(check)
+	e.orderTerms = nil
+	e.dispatch(e.order(e.session(0xab, 0), 0, 2))
+	if n := len(e.streams.offers()); n != 1 || e.ledgerState(check) != inflight.StateFailed {
+		t.Fatalf("offers = %d, state = %v", n, e.ledgerState(check))
+	}
+}
+
+type panickingDrawer struct{ *fakeDrawer }
+
+func (panickingDrawer) DrawCheck(context.Context, [32]byte, uint64, uint64, dispatchdraw.Profile, uint32, []string) (*dispatchdraw.Draw, error) {
+	panic("boom")
+}
+
 // A Worker is offered one check order of a model at a time: a second one waits for nothing and
 // passes it over until the first is on chain, is refused, or can no longer be recorded.
 func TestOneCheckOrderAtATime(t *testing.T) {
