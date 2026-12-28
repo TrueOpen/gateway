@@ -13,6 +13,13 @@ import (
 	"github.com/TrueOpen/wire/dispatch"
 )
 
+// MinBootstrapExpiryMargin is the least dispatch.bootstrap_expiry_margin_ms, and
+// maxBootstrapExpiryMarginMs (30 days) the largest.
+const (
+	MinBootstrapExpiryMargin          = 10 * time.Minute
+	maxBootstrapExpiryMarginMs uint64 = 30 * 86_400_000
+)
+
 // DispatchConfig holds the off-chain parameters of direct dispatch: standing handraises, handraise
 // roots, accept timeouts and the local admission rules. They are not chain parameters, but every
 // Builder of a network must use the same handraise timing and accept timeout tiers, because Cortex
@@ -124,6 +131,12 @@ type DispatchConfig struct {
 	// recorded. 0 turns the check off. A chain that does not serve the query, or that has the
 	// quota switched off, changes nothing either way.
 	WorkerQuotaRefreshMs uint64 `yaml:"worker_quota_refresh_ms"`
+	// BootstrapExpiryMarginMs is how long before the end of the bootstrap funds behind a Worker
+	// this Builder stops counting them in its bond, so that no order it offers on them is recorded
+	// after they ran out. 0 takes twice the longest time from an offer to its record (the chain's
+	// record_deadline_blocks at the block time, at least 3 s a block), and never less than 10
+	// minutes. A value below 10 minutes is refused.
+	BootstrapExpiryMarginMs uint64 `yaml:"bootstrap_expiry_margin_ms"`
 	// HandraiseIssuedHeightToleranceBlocks is how far above this Builder's chain height a standing
 	// handraise's issued_height may be: a Cortex that follows the chain more closely is not
 	// refused for this Builder's lag.
@@ -524,6 +537,8 @@ func (c DispatchConfig) Validate() error {
 		return fmt.Errorf("dispatch accept_timeout_margin_ms must be positive or accept_timeout_ms_by_rtt_tier must have at least one tier")
 	case c.AcceptTimeoutMarginMs > maxAcceptTimeoutMsByRTTTier:
 		return fmt.Errorf("dispatch accept_timeout_margin_ms must not exceed %d", maxAcceptTimeoutMsByRTTTier)
+	case c.BootstrapExpiryMarginMs != 0 && (c.BootstrapExpiryMarginMs < uint64(MinBootstrapExpiryMargin/time.Millisecond) || c.BootstrapExpiryMarginMs > maxBootstrapExpiryMarginMs):
+		return fmt.Errorf("dispatch bootstrap_expiry_margin_ms must be 0 or between %d and %d", MinBootstrapExpiryMargin/time.Millisecond, maxBootstrapExpiryMarginMs)
 	case c.GPUHardBlockRejectRatePPM > 1_000_000:
 		return fmt.Errorf("dispatch gpu_hard_block_reject_rate_ppm must not exceed 1000000")
 	case c.GPUHardBlockMinSamples > maxRejectRateMinSamples || c.GPUHardBlockMinCandidates > maxRejectRateMinSamples:
@@ -680,6 +695,7 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.RejectRateExemptInputBytes = envUint64("NEXUS_DISPATCH_REJECT_RATE_EXEMPT_INPUT_BYTES", c.RejectRateExemptInputBytes)
 	c.BuilderTimeoutRateThreshold = envFloat64("NEXUS_DISPATCH_BUILDER_TIMEOUT_RATE_THRESHOLD", c.BuilderTimeoutRateThreshold)
 	c.WorkerQuotaRefreshMs = envUint64("NEXUS_DISPATCH_WORKER_QUOTA_REFRESH_MS", c.WorkerQuotaRefreshMs)
+	c.BootstrapExpiryMarginMs = envUint64("NEXUS_DISPATCH_BOOTSTRAP_EXPIRY_MARGIN_MS", c.BootstrapExpiryMarginMs)
 	c.OfferInputMaxBytes = envUint64("NEXUS_DISPATCH_OFFER_INPUT_MAX_BYTES", c.OfferInputMaxBytes)
 	c.InlineInputMaxBytes = envUint64("NEXUS_DISPATCH_INLINE_INPUT_MAX_BYTES", c.InlineInputMaxBytes)
 	c.InlineBacklogMaxBytesPerCortex = envUint64("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_PER_CORTEX", c.InlineBacklogMaxBytesPerCortex)

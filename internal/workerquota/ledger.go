@@ -81,6 +81,9 @@ type Options struct {
 	Refresh time.Duration
 	// UnsupportedRetry is how long an ErrUnsupported answer is remembered.
 	UnsupportedRetry time.Duration
+	// InForce adapts an enforced answer at the time of an offer, outside the ledger's lock; nil
+	// uses the chain's figures as they are.
+	InForce func(ctx context.Context, operator string, facts Facts) Facts
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -134,7 +137,7 @@ func (l *Ledger) Admit(ctx context.Context, operator, orderKey string, value uin
 		return Decision{OK: true}
 	}
 	now := l.opts.Now()
-	facts, known := l.read(ctx, operator, now)
+	facts, known := l.factsInForce(ctx, operator, now)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -173,7 +176,7 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 		return Decision{OK: true}
 	}
 	now := l.opts.Now()
-	facts, known := l.read(ctx, operator, now)
+	facts, known := l.factsInForce(ctx, operator, now)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -297,6 +300,15 @@ func (l *Ledger) Snapshot() []View {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Operator < out[j].Operator })
 	return out
+}
+
+// factsInForce is read's answer as an offer made now may use it.
+func (l *Ledger) factsInForce(ctx context.Context, operator string, now time.Time) (Facts, bool) {
+	facts, known := l.read(ctx, operator, now)
+	if known && facts.Enforced && l.opts.InForce != nil {
+		facts = l.opts.InForce(ctx, operator, facts)
+	}
+	return facts, known
 }
 
 // read returns the chain's figure for operator, from the cache while it is fresh.

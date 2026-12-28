@@ -57,6 +57,8 @@ func TestDispatchValidateRejectsInvalidCombinations(t *testing.T) {
 		"margin too large":           func(c *DispatchConfig) { c.AcceptTimeoutMarginMs = maxAcceptTimeoutMsByRTTTier + 1 },
 		"hard block ppm too large":   func(c *DispatchConfig) { c.GPUHardBlockRejectRatePPM = 1_000_001 },
 		"suspension window too long": func(c *DispatchConfig) { c.GPURejectRateSuspensionBlocks = maxDispatchWindowBlocks + 1 },
+		"bootstrap margin too short": func(c *DispatchConfig) { c.BootstrapExpiryMarginMs = 599_999 },
+		"bootstrap margin too long":  func(c *DispatchConfig) { c.BootstrapExpiryMarginMs = maxBootstrapExpiryMarginMs + 1 },
 		"zero min samples":           func(c *DispatchConfig) { c.GPURejectRateMinSamples = 0 },
 		"too many min samples":       func(c *DispatchConfig) { c.GPURejectRateMinSamples = maxRejectRateMinSamples + 1 },
 		"tolerance too large":        func(c *DispatchConfig) { c.HandraiseIssuedHeightToleranceBlocks = maxIssuedHeightTolerance + 1 },
@@ -184,7 +186,11 @@ func TestDispatchEnvironment(t *testing.T) {
 	t.Setenv("NEXUS_DISPATCH_INLINE_INPUT_MAX_BYTES", "131072")
 	t.Setenv("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_PER_CORTEX", "1048576")
 	t.Setenv("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_TOTAL", "33554432")
+	t.Setenv("NEXUS_DISPATCH_BOOTSTRAP_EXPIRY_MARGIN_MS", "600000")
 	got := Load().Dispatch
+	if got.BootstrapExpiryMarginMs != 600_000 || got.Validate() != nil {
+		t.Fatalf("bootstrap expiry margin = %d, %v", got.BootstrapExpiryMarginMs, got.Validate())
+	}
 	if got.HandraiseHeartbeatMs != 1000 || got.HandraiseTTLMs != 4000 || got.HandraiseMinChangeIntervalMs != 100 ||
 		got.HandraiseRootIntervalMs != 250 || got.BuilderRTTAdmitMs != 120 || got.GPURejectRateThreshold != 0.25 ||
 		got.GPURejectRateSuspensionBlocks != 60 || got.BuilderTimeoutRateThreshold != 0.1 ||

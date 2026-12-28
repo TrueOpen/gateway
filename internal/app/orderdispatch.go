@@ -71,6 +71,7 @@ type orderDispatch struct {
 	Quota *workerquota.Ledger
 	// bondRules reads the Worker bond floor and the bond multiple; nil when neither is checked.
 	bondRules *workerBondFloor
+	bootstrap *bootstrapMargin
 	// Liability caches ServiceBond and CortexNode liability facts per block for pre-dispatch
 	// filtering under stakeless admission; nil when HubChain cannot read liability params.
 	Liability *workerLiability
@@ -165,6 +166,8 @@ type orderDispatchDeps struct {
 	BuilderAddress  string
 	Config          config.DispatchConfig
 	InputChunkBytes uint64
+	// BlockInterval is the expected block time (chain.tx_confirm.block_interval).
+	BlockInterval time.Duration
 	// Signer holds this Builder's service keys and signs with the chain's current one.
 	Signer *servicekey.Ring
 	Store  kv.Store
@@ -339,6 +342,7 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	var liabilityFilter dispatcher.LiabilityFilter
 	if lpReader, ok := hubChain.(chaincli.LiabilityParamsReader); ok {
 		od.Liability = newWorkerLiability(hubChain, lpReader, time.Now, od.chainHead)
+		od.Liability.bootstrap = od.bootstrapMargin(deps)
 		liabilityFilter = od.Liability
 	}
 	od.Dispatcher, err = dispatcher.New(dispatcher.Config{

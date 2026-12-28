@@ -33,13 +33,18 @@ func workerQuota(deps orderDispatchDeps, od *orderDispatch) (dispatcher.Quota, d
 	var floor dispatcher.BondFloor
 	if reader, ok := chain.(chaincli.WorkerBondFloorReader); ok {
 		od.bondRules = newWorkerBondFloor(chain, reader, refresh, time.Now, od.chainHead)
+		od.bondRules.bootstrap = od.bootstrapMargin(deps)
 		floor = od.bondRules
 	}
 	reader, ok := chain.(chaincli.WorkerQuotaReader)
 	if !ok {
 		return nil, nil, floor
 	}
-	od.Quota = workerquota.New(quotaSource{reader}, workerquota.Options{Refresh: refresh})
+	opts := workerquota.Options{Refresh: refresh}
+	if od.bondRules != nil {
+		opts.InForce = od.bondRules.quotaInForce
+	}
+	od.Quota = workerquota.New(quotaSource{reader}, opts)
 	return od.Quota, &profilePricing{chain: chain, ratios: map[string]uint32{}}, floor
 }
 
@@ -63,9 +68,19 @@ func workerBondMultiple(deps orderDispatchDeps, od *orderDispatch) dispatcher.Bo
 			refresh = bondFloorParamsRefresh
 		}
 		od.bondRules = newWorkerBondFloor(chain, nil, refresh, time.Now, od.chainHead)
+		od.bondRules.bootstrap = od.bootstrapMargin(deps)
 	}
 	od.bondRules.multiples = reader
 	return od.bondRules
+}
+
+// bootstrapMargin returns the one margin the bond checks share; nil without a task chain.
+func (od *orderDispatch) bootstrapMargin(deps orderDispatchDeps) *bootstrapMargin {
+	if od.bootstrap == nil && deps.TaskChain != nil {
+		fixed := time.Duration(deps.Config.BootstrapExpiryMarginMs) * time.Millisecond
+		od.bootstrap = newBootstrapMargin(deps.TaskChain, fixed, deps.BlockInterval, time.Now)
+	}
+	return od.bootstrap
 }
 
 // maxPrereads bounds the chain reads under way ahead of the checks, over all orders. One ticket
@@ -132,6 +147,8 @@ type workerBondFloor struct {
 	params chaincli.WorkerBondFloorReader
 	// multiples reads worker_bond_order_value_multiple; nil for a floor-only reader.
 	multiples chaincli.WorkerBondMultipleReader
+	// bootstrap tells which bootstrap funds are near their end; nil counts none.
+	bootstrap *bootstrapMargin
 	refresh   time.Duration
 	now       func() time.Time
 	// head is the latest chain height seen, 0 before any; it is not a chain read.
@@ -263,13 +280,46 @@ func (f *workerBondFloor) readMultiple(ctx context.Context) (uint32, bool) {
 // the chain reports none, the row's effective active bond in the current epoch, as the chain's
 // NormalizeEffectiveActiveBond leaves it: active_bond from effective_bond_epoch on,
 // min(effective_active_bond, active_bond) before it. Without the current epoch the lower amount is
-// taken: the chain's figure is never below it, and the record is made at a later height whose
-// figure can only be higher (a top-up comes into force, nothing goes out of force).
+// taken: the chain's figure is never below it. The record is made at a later height: a top-up can
+// come into force by then, and bootstrap funds can run out, so funds near their end are left out.
 func (f *workerBondFloor) bondInForce(ctx context.Context, row cachedBond) uint64 {
 	if row.admission != nil {
-		return row.admission.Effective
+		return row.admission.Effective - f.bootstrap.without(ctx, row.admission)
 	}
 	return effectiveActiveBond(row, func() (uint64, bool) { return f.readEpoch(ctx) })
+}
+
+// quotaInForce is q without the share of the bootstrap funds that are near their end: the chain's
+// quota is a fixed share of the bond it counts, so it goes down with them. The bond row may be as
+// old as bondFloorParamsRefresh, since the end of the funds is known long before; the checks above
+// have read it by the time an order's quota is looked at. Like them it fails closed: with a bond
+// that cannot be read nothing is left of the quota.
+func (f *workerBondFloor) quotaInForce(ctx context.Context, operator string, q workerquota.Facts) workerquota.Facts {
+	f.mu.Lock()
+	row, ok := f.bonds[operator]
+	f.mu.Unlock()
+	if !ok || f.now().Sub(row.at.at) >= bondFloorParamsRefresh {
+		if row, ok = f.readBond(ctx, operator); !ok {
+			q.Remaining = 0
+			return q
+		}
+	}
+	a := row.admission
+	if a == nil {
+		return q
+	}
+	out := f.bootstrap.without(ctx, a)
+	if out == 0 {
+		return q
+	}
+	hi, lo := bits.Mul64(q.Quota, a.Effective-out)
+	q.Quota, _ = bits.Div64(hi, lo, a.Effective) // 0 < out <= Effective, so hi < Effective
+	if used, carry := bits.Add64(q.ReservedValue, q.SettledValue, 0); carry != 0 || used >= q.Quota {
+		q.Remaining = 0
+	} else {
+		q.Remaining = min(q.Remaining, q.Quota-used)
+	}
+	return q
 }
 
 // effectiveActiveBond is hub NormalizeEffectiveActiveBond of row at the epoch epoch reads; the epoch

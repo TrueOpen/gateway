@@ -50,8 +50,10 @@ type currentPoolRuleReader interface {
 type workerLiability struct {
 	chain  liabilityChain
 	params chaincli.LiabilityParamsReader
-	now    func() time.Time
-	head   func() uint64
+	// bootstrap tells which bootstrap funds are near their end; nil counts none.
+	bootstrap *bootstrapMargin
+	now       func() time.Time
+	head      func() uint64
 
 	mu            sync.Mutex
 	lp            chaincli.LiabilityParams
@@ -141,8 +143,12 @@ func (l *workerLiability) CanTakeOrder(ctx context.Context, operator string, sta
 // bondForAdmission is the effective bond of row and what is left of it for another task; not ok
 // while the epoch it depends on is not known.
 func (l *workerLiability) bondForAdmission(ctx context.Context, row cachedLiabilityBond) (effective, available uint64, ok bool) {
-	if row.admission != nil {
-		return row.admission.Effective, row.admission.Available, true
+	if a := row.admission; a != nil {
+		out := l.bootstrap.without(ctx, a)
+		if effective, available = a.Effective-out, a.Available; out > 0 {
+			available = effective - min(row.reserved, effective)
+		}
+		return effective, available, true
 	}
 	effective = row.active
 	if row.effectiveEpoch != 0 && row.effective != row.active {

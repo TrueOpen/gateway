@@ -192,7 +192,7 @@ func TestBuildBatchConfirmModelSupportTx(t *testing.T) {
 func TestQueryServiceBondAdmission(t *testing.T) {
 	amount := func(units string) *sharedv1.Amount { return &sharedv1.Amount{AtomicUnits: units} }
 	view := func(effective, available, floor string) *hubv1.ServiceBondAdmissionV1 {
-		return &hubv1.ServiceBondAdmissionV1{EffectiveBond: amount(effective), AvailableBond: amount(available),
+		return &hubv1.ServiceBondAdmissionV1{EffectiveBond: amount(effective), AvailableBond: amount(available), BootstrapBond: amount("0"),
 			BondFloorByTier: []*hubv1.WorkerBondFloorV1{{ResourceTier: 2, MinBond: amount(floor)}}}
 	}
 	read := func(view *hubv1.ServiceBondAdmissionV1) (ServiceBond, error) {
@@ -204,7 +204,17 @@ func TestQueryServiceBondAdmission(t *testing.T) {
 	if err != nil || got.State.GetActiveBond() != 7 || !reflect.DeepEqual(got.Admission, want) {
 		t.Fatalf("bond = %+v, %v, want admission %+v", got, err, want)
 	}
-	for _, bad := range []*hubv1.ServiceBondAdmissionV1{{}, view("", "1", "1"), view("1", "-1", "1"), view("1", "1", "18446744073709551616")} {
+	funded := func(bootstrap string) *hubv1.ServiceBondAdmissionV1 {
+		v := view("9", "9", "1")
+		v.BootstrapBond, v.BootstrapExpiryTime = amount(bootstrap), 1_797_120_000
+		return v
+	}
+	got, err = read(funded("9"))
+	if err != nil || got.Admission.Bootstrap != 9 || got.Admission.BootstrapEnd != 1_797_120_000 {
+		t.Fatalf("bond = %+v, %v, want bootstrap funds of 9 and their end", got, err)
+	}
+	for _, bad := range []*hubv1.ServiceBondAdmissionV1{{}, view("", "1", "1"), view("1", "-1", "1"), view("1", "1", "18446744073709551616"),
+		view("1", "2", "1"), funded(""), funded("10")} {
 		if got, err := read(bad); err == nil || got.Admission != nil || errors.Is(err, ErrNotFound) {
 			t.Errorf("view %v: %+v, %v, want an error", bad, got, err)
 		}

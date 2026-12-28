@@ -98,6 +98,9 @@ type BondAdmission struct {
 	Available uint64
 	// Floors are the floors that apply to this operator; a tier without an entry has none.
 	Floors WorkerBondFloors
+	// Bootstrap is the part of Effective that is bootstrap funds, and BootstrapEnd the UNIX second
+	// of block time from which it no longer counts; both 0 without any.
+	Bootstrap, BootstrapEnd uint64
 }
 
 // QueryServiceBond reads an operator's service bond (hub.v1.Query/ServiceBond); ErrNotFound when
@@ -122,7 +125,7 @@ func (c *client) QueryServiceBond(ctx context.Context, operator string) (Service
 }
 
 // bondAdmission reads the admission view; nil when the chain sent none. An amount that is not a
-// u64 is an error: the view is used as it is or not at all.
+// u64, or a part above its whole, is an error: the view is used as it is or not at all.
 func bondAdmission(view *hubv1.ServiceBondAdmissionV1) (*BondAdmission, error) {
 	if view == nil {
 		return nil, nil
@@ -134,6 +137,12 @@ func bondAdmission(view *hubv1.ServiceBondAdmissionV1) (*BondAdmission, error) {
 	}
 	if out.Available, err = strconv.ParseUint(view.GetAvailableBond().GetAtomicUnits(), 10, 64); err != nil {
 		return nil, fmt.Errorf("admission available_bond: %w", err)
+	}
+	if out.Bootstrap, err = strconv.ParseUint(view.GetBootstrapBond().GetAtomicUnits(), 10, 64); err != nil {
+		return nil, fmt.Errorf("admission bootstrap_bond: %w", err)
+	}
+	if out.BootstrapEnd = view.GetBootstrapExpiryTime(); out.Available > out.Effective || out.Bootstrap > out.Effective {
+		return nil, fmt.Errorf("admission amounts: available %d or bootstrap %d above effective %d", out.Available, out.Bootstrap, out.Effective)
 	}
 	for _, row := range view.GetBondFloorByTier() {
 		floor, err := strconv.ParseUint(row.GetMinBond().GetAtomicUnits(), 10, 64)

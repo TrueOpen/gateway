@@ -217,6 +217,10 @@ dispatch:
   # quotas or floors changes nothing. The figures in use are published under worker_quota in
   # /v1/dispatch/stats; skips are counted as worker_paused, worker_quota and worker_bond_floor.
   worker_quota_refresh_ms: 2000
+  # How long before the end of the bootstrap funds behind a Worker they stop counting in its bond,
+  # so that an order offered on them is recorded in time. 0 (the default) takes twice the longest
+  # time from an offer to its record, at least 10 minutes; a set value must be at least 600000.
+  bootstrap_expiry_margin_ms: 0
   # What every Worker of the network is expected to serve. A signed reject of an order whose
   # max_output_tokens or input_size_bytes is above the bound is left out of the Worker's reject
   # rate and counted on its own (rejected_over_exempt_budget): a Worker whose model service has a
