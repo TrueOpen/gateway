@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -314,5 +315,39 @@ func TestParamsFromChainReadsTheAttestationSchedule(t *testing.T) {
 		{EffectiveHeight: 9, Mode: 2, MaxUnwitnessedSkips: 3, AttestedRecordLagBlocks: 4, DispatchWalkMaxBlocks: 6}}
 	if err != nil || len(p.InputAttestation) != 2 || p.InputAttestation[0] != want[0] || p.InputAttestation[1] != want[1] {
 		t.Fatalf("rows %v, %v", p.InputAttestation, err)
+	}
+}
+
+// A published row is reported once: an error when this Builder does not support it, a warning when its
+// configuration never asks for the attestation, nothing when it does.
+func TestPublishedAttestationRowsAreReported(t *testing.T) {
+	required := []dispatch.InputAttestationRow{{EffectiveHeight: 9, Mode: dispatch.InputAttestationRequired}}
+	for name, tc := range map[string]struct {
+		rows     []dispatch.InputAttestationRow
+		maxBytes uint64
+		alert    string
+	}{
+		"used":            {rows: optionalFrom(9), maxBytes: 1 << 20},
+		"no offer read":   {rows: optionalFrom(9), alert: "alert=input_attestation_not_used"},
+		"unsupported row": {rows: required, maxBytes: 1 << 20, alert: "alert=input_attestation_unsupported"},
+		"off":             {rows: []dispatch.InputAttestationRow{{EffectiveHeight: 9}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, logs := newLoggedEnv(t)
+			e.d.cfg.Dispatch.AttestedAnswerMarginMs, e.d.cfg.Dispatch.AttestedAcceptTailMs = 700, 200
+			e.d.cfg.Dispatch.OfferInputMaxBytes = tc.maxBytes
+			p := *e.d.params.Load()
+			p.InputAttestation = tc.rows
+			logs.Reset()
+			e.d.SetParams(p)
+			e.d.SetParams(p)
+			want := 1
+			if tc.alert == "" {
+				want = 0
+			}
+			if got := strings.Count(logs.String(), "alert=input_attestation"); got != want || !strings.Contains(logs.String(), tc.alert) {
+				t.Fatalf("%d reports, want %d with %q:\n%s", got, want, tc.alert, logs)
+			}
+		})
 	}
 }

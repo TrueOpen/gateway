@@ -155,8 +155,9 @@ func (d *Dispatcher) probeAttestationRow(ctx context.Context, sessionID string, 
 	return checkAttestationRow(d.attestationRow(order, session.BoundChangeHeight))
 }
 
-// warnAttestationRows reports every row of p this Builder does not support that before did not have:
-// rows are published ahead of their height, so an operator can upgrade before orders are refused.
+// warnAttestationRows reports every row of p that before did not have and that this Builder does not
+// support, or whose attestation its configuration never asks for: rows are published ahead of their
+// height, so an operator can upgrade or configure before they apply.
 func (d *Dispatcher) warnAttestationRows(before, p *Params) {
 	known := map[dispatch.InputAttestationRow]bool{}
 	if before != nil {
@@ -165,9 +166,15 @@ func (d *Dispatcher) warnAttestationRows(before, p *Params) {
 		}
 	}
 	for _, row := range p.InputAttestation {
-		if err := checkAttestationRow(row); err != nil && !known[row] {
+		if known[row] || row.Mode == dispatch.InputAttestationOff && row.MaxUnwitnessedSkips == 0 {
+			continue
+		}
+		if err := checkAttestationRow(row); err != nil {
 			d.log.Error("the chain published an input attestation rule this Builder does not support; its orders will be refused",
 				"alert", "input_attestation_unsupported", "from_height", row.EffectiveHeight, "err", err)
+		} else if _, _, ok := d.cfg.Dispatch.AttestedWindowMs(0, true, 1); !ok {
+			d.log.Warn("this Builder's configuration never asks for the input attestation the chain allows; set offer_input_max_bytes, attested_answer_margin_ms and attested_accept_tail_ms",
+				"alert", "input_attestation_not_used", "from_height", row.EffectiveHeight)
 		}
 	}
 }
