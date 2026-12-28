@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
 	"github.com/TrueOpen/nexus/internal/dispatchstream"
 	"github.com/TrueOpen/nexus/internal/opsmetrics"
+	"github.com/TrueOpen/nexus/internal/types"
 )
 
 const chatTask = sharedv1.TaskType_TASK_TYPE_CHAT
@@ -44,6 +46,14 @@ func attestEnv(t *testing.T, rows []dispatch.InputAttestationRow, declared ...st
 	return e
 }
 
+// attestOrder is an inlineOrder of a client that declared input attestation.
+func attestOrder(t *testing.T, e *env, sessionID string, seq uint64, version byte, taskType sharedv1.TaskType, payload []byte) types.Order {
+	t.Helper()
+	o := inlineOrder(t, e, sessionID, seq, version, taskType, payload)
+	o.ReadsInputAttestation = true
+	return o
+}
+
 func optionalFrom(height uint64) []dispatch.InputAttestationRow {
 	return []dispatch.InputAttestationRow{{EffectiveHeight: height, Mode: dispatch.InputAttestationOptional}}
 }
@@ -64,15 +74,15 @@ func TestAttestedTicketConditions(t *testing.T) {
 		rows     []dispatch.InputAttestationRow
 		declared bool
 		edit     func(*env)
-		attested bool
+		label    string // in CounterTicketAttestation; "" under no row
 	}{
-		"on":                   {rows: optionalFrom(testESH), declared: true, attested: true},
+		"on":                   {rows: optionalFrom(testESH), declared: true, label: "asked"},
 		"no rows":              {declared: true},
 		"row not reached":      {rows: optionalFrom(testESH + 1), declared: true},
 		"row turned off again": {rows: append(optionalFrom(1), dispatch.InputAttestationRow{EffectiveHeight: testESH}), declared: true},
-		"undeclared":           {rows: optionalFrom(1)},
-		"no offer-stage reads": {rows: optionalFrom(1), declared: true, edit: func(e *env) { e.d.cfg.Dispatch.OfferInputMaxBytes = 0 }},
-		"input above the read": {rows: optionalFrom(1), declared: true, edit: func(e *env) { e.d.cfg.Dispatch.OfferInputMaxBytes = 4 }},
+		"undeclared":           {rows: optionalFrom(1), label: "worker_undeclared"},
+		"no offer-stage reads": {rows: optionalFrom(1), declared: true, edit: func(e *env) { e.d.cfg.Dispatch.OfferInputMaxBytes = 0 }, label: "input_bound"},
+		"input above the read": {rows: optionalFrom(1), declared: true, edit: func(e *env) { e.d.cfg.Dispatch.OfferInputMaxBytes = 4 }, label: "input_bound"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var declared []string
@@ -83,10 +93,17 @@ func TestAttestedTicketConditions(t *testing.T) {
 			if c.edit != nil {
 				c.edit(e)
 			}
-			e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+			e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 			_, ticket, _ := e.lastOffer()
 			answer, accept := e.windowMs(ticket)
-			if c.attested {
+			want := map[string]uint64{c.label: 1}
+			if c.label == "" {
+				want = nil
+			}
+			if got := e.metrics.Snapshot().Counters[opsmetrics.CounterTicketAttestation]; !maps.Equal(got, want) {
+				t.Fatalf("ticket_attestation %v, want %v", got, want)
+			}
+			if c.label == "asked" {
 				if ticket.GetIssueHeight() != e.sessions.Head() || answer != 740 || accept != 940 {
 					t.Fatalf("issue_height %d, answer %d ms, accept %d ms", ticket.GetIssueHeight(), answer, accept)
 				}
@@ -102,11 +119,14 @@ func TestAttestedTicketConditions(t *testing.T) {
 // A ticket whose input cannot be opened does not ask for it.
 func TestAttestedTicketNeedsTheInput(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op7)
-	o := inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
+	o := attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
 	delete(e.inputs.data, o.TaskHash)
 	e.dispatch(o)
 	if _, ticket, _ := e.lastOffer(); ticket.GetIssueHeight() != 0 || ticket.GetAnswerByMs() != 0 {
 		t.Fatal("the ticket asks for the attestation of an input this Builder cannot serve")
+	}
+	if n := e.metrics.Snapshot().Counters[opsmetrics.CounterTicketAttestation]["input_unavailable"]; n != 1 {
+		t.Fatalf("input_unavailable counted %d times", n)
 	}
 }
 
@@ -126,7 +146,7 @@ func (p preparedOnly) OpenPreparedInput(ctx context.Context, sessionID, taskID, 
 func TestAttestedTicketOfAPreparedInput(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op7)
 	e.d.cfg.Inputs = preparedOnly{base: e.inputs}
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	_, ticket, hash := e.lastOffer()
 	if ticket.GetIssueHeight() == 0 {
 		t.Fatal("the ticket does not ask for attestation")
@@ -140,7 +160,7 @@ func TestAttestedTicketOfAPreparedInput(t *testing.T) {
 // the accept deadline, after answer_by_ms too, and the record carries the bytes it signed.
 func TestAttestedTextOrderIsReadAndAccepted(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op7)
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	_, ticket, hash := e.lastOffer()
 	if err := e.offerRead(ticket, hash, ""); err != nil {
 		t.Fatalf("offer-stage read of a text order = %v", err)
@@ -178,7 +198,7 @@ func (e *env) acceptHeld(ticket *taskv1.DispatchTicketV1, hash [32]byte) (*taskv
 // accept may not carry input_held; the ticket stays out for a valid answer.
 func TestOrdinaryTicketTakesNoInputHeld(t *testing.T) {
 	e := attestEnv(t, nil, op7)
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	_, ticket, hash := e.lastOffer()
 	if err := e.offerRead(ticket, hash, ""); !errors.Is(err, ErrInputRefused) {
 		t.Fatalf("offer-stage read of an ordinary text ticket = %v", err)
@@ -194,7 +214,7 @@ func TestOrdinaryTicketTakesNoInputHeld(t *testing.T) {
 // its sender.
 func TestInputPendingLeavesTheTicketOut(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op7)
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	operator, ticket, hash := e.lastOffer()
 	m := &nexusv1.DispatchInputPendingV1{TaskId: ticket.GetTaskId(), DispatchTicketHash: hash[:]}
 	if err := e.d.HandleDispatchInputPending(context.Background(), op1, m); !errors.Is(err, ErrAnswerInvalid) {
@@ -218,7 +238,7 @@ func TestInputPendingLeavesTheTicketOut(t *testing.T) {
 // the ticket times out like an unanswered one.
 func TestInputNotReceivedIsNotTaken(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op7)
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	_, ticket, hash := e.lastOffer()
 	e.rejectReason = taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INPUT_NOT_RECEIVED
 	m, from := e.rejectMsg(ticket, hash)
@@ -241,7 +261,7 @@ func TestInputNotReceivedIsNotTaken(t *testing.T) {
 func TestTextReadIsNoInputRefusal(t *testing.T) {
 	e := attestEnv(t, optionalFrom(1), op1, op3, op7)
 	e.d.cfg.Dispatch.InputRefusalLimit = 2
-	e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+	e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 	for range 2 {
 		_, ticket, hash := e.lastOffer()
 		if err := e.offerRead(ticket, hash, ""); err != nil {
@@ -259,7 +279,7 @@ func TestTextReadIsNoInputRefusal(t *testing.T) {
 func TestLateAttestedAcceptIsRevoked(t *testing.T) {
 	for _, read := range []bool{true, false} {
 		e := attestEnv(t, optionalFrom(1), op7)
-		e.dispatch(inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
+		e.dispatch(attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world")))
 		_, ticket, hash := e.lastOffer()
 		if read {
 			if err := e.offerRead(ticket, hash, ""); err != nil {
@@ -287,7 +307,7 @@ func TestUnsupportedAttestationRowIsNotDispatched(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := attestEnv(t, []dispatch.InputAttestationRow{row}, op1, op3, op7)
-			o := inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
+			o := attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
 			if err := e.d.Probe(context.Background(), o); !errors.Is(err, ErrInputAttestationUnsupported) || !errors.Is(err, dispatchdraw.ErrNoCapacity) {
 				t.Fatalf("probe = %v", err)
 			}
@@ -299,7 +319,7 @@ func TestUnsupportedAttestationRowIsNotDispatched(t *testing.T) {
 		})
 	}
 	e := attestEnv(t, []dispatch.InputAttestationRow{{EffectiveHeight: testESH + 1, Mode: dispatch.InputAttestationRequired}}, op7)
-	o := inlineOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
+	o := attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
 	if err := e.d.Probe(context.Background(), o); errors.Is(err, ErrInputAttestationUnsupported) {
 		t.Fatalf("probe below the row = %v", err)
 	}
@@ -347,6 +367,30 @@ func TestPublishedAttestationRowsAreReported(t *testing.T) {
 			}
 			if got := strings.Count(logs.String(), "alert=input_attestation"); got != want || !strings.Contains(logs.String(), tc.alert) {
 				t.Fatalf("%d reports, want %d with %q:\n%s", got, want, tc.alert, logs)
+			}
+		})
+	}
+}
+
+// The ticket of a client that did not declare input attestation is an ordinary one. The
+// declaration is stored with the order, so its later tickets follow it after a restart too.
+func TestAttestedTicketNeedsTheClientsDeclaration(t *testing.T) {
+	for name, declared := range map[string]bool{"declared": true, "undeclared": false} {
+		t.Run(name, func(t *testing.T) {
+			e := attestEnv(t, optionalFrom(1), op7)
+			o := attestOrder(t, e, e.session(0xaa, 0), 0, 1, chatTask, []byte("hello world"))
+			o.ReadsInputAttestation = declared
+			e.dispatch(o)
+			_, ticket, _ := e.lastOffer()
+			if on := ticket.GetIssueHeight() != 0 && ticket.GetAnswerByMs() != 0; on != declared {
+				t.Fatalf("ticket asks for attestation: %t, client declared: %t", on, declared)
+			}
+			if n := e.metrics.Snapshot().Counters[opsmetrics.CounterTicketAttestation]["client_undeclared"]; n != 0 && declared || n != 1 && !declared {
+				t.Fatalf("client_undeclared counted %d times", n)
+			}
+			states, err := loadStates(e.store)
+			if err != nil || len(states) != 1 || states[0].ClientAttests != declared {
+				t.Fatalf("stored states %d, err %v: the client's declaration was not kept with the order", len(states), err)
 			}
 		})
 	}

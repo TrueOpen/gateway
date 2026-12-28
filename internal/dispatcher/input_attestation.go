@@ -59,38 +59,58 @@ func checkAttestationRow(row dispatch.InputAttestationRow) error {
 }
 
 // attestedWindow is the times of a ticket that asks its Worker to attest the input: the answer is
-// due answerMs after the issue and the ticket stays open acceptMs. Zero for any other ticket.
-type attestedWindow struct{ answerMs, acceptMs uint64 }
+// due answerMs after the issue and the ticket stays open acceptMs. Both are zero for any other ticket;
+// skip then says why, when the order's schedule row would have allowed it.
+type attestedWindow struct {
+	answerMs, acceptMs uint64
+	skip               string
+}
 
 func (w attestedWindow) on() bool { return w.acceptMs != 0 }
 
+// outcome is the label of a ticket in opsmetrics.CounterTicketAttestation, "" under no row.
+func (w attestedWindow) outcome() string {
+	if w.on() {
+		return "asked"
+	}
+	return w.skip
+}
+
 // attestedWindow decides whether the ticket of operator asks for input attestation. It does only
-// under a schedule row that is on, on a stream whose Cortex declared it, and for an input this Builder
-// can serve before the accept; otherwise the ticket and its window are what they were before the
-// fields. Caller holds o.mu.
+// under a schedule row that is on, for a client and on a stream whose Cortex both declared it, and for
+// an input this Builder can serve before the accept: the client checks the ticket and the accept that
+// come with its output, and one that does not know the fields refuses the output. Otherwise the ticket
+// and its window are what they were before the fields. Caller holds o.mu.
 func (d *Dispatcher) attestedWindow(ctx context.Context, o *order, operator string, rttMs uint64, measured bool) attestedWindow {
 	order := o.signed.GetOrder()
 	if d.attestationRow(order, o.st.BoundChangeHeight).Mode != dispatch.InputAttestationOptional {
 		return attestedWindow{}
 	}
-	hub, ok := d.cfg.Streams.(AttestingStreams)
-	if !ok || d.cfg.Inputs == nil || d.cfg.Sessions.Head() == 0 || !hub.AttestsInput(operator) {
-		return attestedWindow{}
+	if !o.st.ClientAttests {
+		return attestedWindow{skip: "client_undeclared"}
+	}
+	if hub, ok := d.cfg.Streams.(AttestingStreams); !ok || !hub.AttestsInput(operator) {
+		return attestedWindow{skip: "worker_undeclared"}
 	}
 	size := order.GetInputSizeBytes()
 	answerMs, acceptMs, ok := d.cfg.Dispatch.AttestedWindowMs(rttMs, measured, size)
 	if !ok {
-		return attestedWindow{}
+		return attestedWindow{skip: "input_bound"}
+	}
+	if d.cfg.Inputs == nil || d.cfg.Sessions.Head() == 0 {
+		return attestedWindow{skip: "not_ready"}
 	}
 	rc, stored, err := d.openInput(ctx, o.st.SessionID, o.st.TaskID, o.st.TaskHash, order.GetInputHash())
-	if err != nil {
-		d.log.Warn("ticket without input attestation: the input cannot be opened", "session_id", o.st.SessionID,
-			"order_sequence", o.st.Sequence, "err", err)
-		return attestedWindow{}
+	if err == nil {
+		_ = rc.Close()
+		if stored != size {
+			err = fmt.Errorf("%d bytes stored, the order names %d", stored, size)
+		}
 	}
-	_ = rc.Close()
-	if stored != size {
-		return attestedWindow{}
+	if err != nil {
+		d.log.Warn("ticket without input attestation: the input cannot be served", "session_id", o.st.SessionID,
+			"order_sequence", o.st.Sequence, "err", err)
+		return attestedWindow{skip: "input_unavailable"}
 	}
 	return attestedWindow{answerMs: answerMs, acceptMs: acceptMs}
 }

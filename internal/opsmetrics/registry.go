@@ -76,6 +76,15 @@ const (
 	// CounterInputPending counts the notices of Workers that a ticket's input had not reached them
 	// yet: "reported".
 	CounterInputPending = "input_pending"
+	// CounterTicketAttestation counts the tickets sent for orders whose schedule row allows input
+	// attestation: "asked", or why the ticket does not ask for it: "client_undeclared",
+	// "worker_undeclared", "input_bound" (its size, or this Builder's configuration), "not_ready",
+	// "input_unavailable".
+	CounterTicketAttestation = "ticket_attestation"
+	// CounterClientAttestation counts the authorized OpenTask requests by whether the client declared
+	// input attestation, "declared" or "undeclared", whatever the schedule. A resend of an order this
+	// Builder already has is not counted.
+	CounterClientAttestation = "client_attestation"
 	// CounterBillingChecks counts D5/C6 async off-chain billing verification outcomes:
 	// "verified", "pending_suspected_mismatch", "pending_rule_uncovered".
 	CounterBillingChecks = "billing_checks"

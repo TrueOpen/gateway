@@ -945,7 +945,10 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 		Ticket: raw, Hash: append([]byte(nil), hash[:]...), Rank: cand.Rank, Operator: operator,
 		DeadlineMs: deadlineMs, Tier: tier, WaitMs: uint32(timeoutMs),
 		HadFreeSlot: &hadFree, SlotIssued: slotIssued, SlotNonce: slotNonce, Sent: reachable,
-		InlineInput: len(inlineInput) > 0, Attested: attested.on(),
+		InlineInput: len(inlineInput) > 0, Attested: attested.on(), NotAttested: attested.skip,
+	}
+	if label := attested.outcome(); label != "" {
+		d.cfg.Metrics.Inc(opsmetrics.CounterTicketAttestation, label)
 	}
 	if !reachable {
 		a.Outcome = outcomeTimeout

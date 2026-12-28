@@ -191,7 +191,11 @@ type Order struct {
 	// InputTokensAttestation is the user's signed OrderInputTokensAttestationV1 for this order
 	// (wire bytes), as received beside it; empty when the SDK sent none. It is forwarded verbatim
 	// with the order's dispatch record.
-	InputTokensAttestation  []byte
+	InputTokensAttestation []byte
+	// ReadsInputAttestation records that the client declared, when it sent the order, that it decodes
+	// the input attestation fields of the ticket and the accept its output comes with (wire
+	// dispatch.InputAttestationCapabilityHeader).
+	ReadsInputAttestation   bool `json:",omitempty"`
 	RewardBucket            uint64
 	ProfileResourceTier     uint64
 	InferInputUnitPriceBid  uint64

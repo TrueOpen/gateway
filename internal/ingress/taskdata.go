@@ -189,6 +189,7 @@ func (s *service) openTask(
 		}
 		return nil, err
 	}
+	order.ReadsInputAttestation = stream.RequestHeader().Get(dispatch.InputAttestationCapabilityHeader) == dispatch.InputAttestationCapabilityValue
 	// The precheck reserved the order's sequence and funds; every failure before the coordinator
 	// takes the order releases them. A failed release leaves the uncommitted entry until the next
 	// start drops it, refusing resends of the order as still uploading meanwhile.
@@ -247,6 +248,11 @@ func (s *service) openTask(
 		}
 		return connect.NewResponse(resp), nil
 	}
+	declaration := "undeclared"
+	if order.ReadsInputAttestation {
+		declaration = "declared"
+	}
+	s.metrics.Inc(opsmetrics.CounterClientAttestation, declaration)
 	// Refuse an order no Worker can take before storing anything.
 	stageStart = time.Now()
 	err = s.h.CheckOrder(ctx, order)

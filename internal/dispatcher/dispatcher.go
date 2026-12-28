@@ -766,7 +766,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 			st.InputRefusals, st.InputRefusers, st.HeldRefusers = 0, nil, nil
 		}
 		st.TaskID, st.TaskHash, st.SignedOrder = o.TaskID, o.TaskHash, o.SignedOrder
-		st.InputTokens = o.InputTokensAttestation
+		st.InputTokens, st.ClientAttests = o.InputTokensAttestation, o.ReadsInputAttestation
 		st.Phase, st.FailReason, st.NewRound, st.Resent = phaseDispatching, "", true, true
 		st.Accept, st.AcceptDigest, st.Record = nil, nil, nil
 		if st.WalkFromStart = d.walkFromStart(signed.GetOrder()); st.WalkFromStart && !st.stakeless() {
@@ -790,6 +790,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st := &orderState{
 			SessionID: o.SessionID, Sequence: o.OrderSequence, TaskID: o.TaskID, TaskHash: o.TaskHash,
 			SignedOrder: o.SignedOrder, InputTokens: o.InputTokensAttestation, Phase: phaseDispatching, Windows: windows,
+			ClientAttests: o.ReadsInputAttestation,
 			WalkFromStart: d.walkFromStart(signed.GetOrder()),
 		}
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
