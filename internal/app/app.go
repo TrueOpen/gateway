@@ -22,6 +22,7 @@ import (
 	"github.com/TrueOpen/nexus/internal/canary"
 	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/chainreset"
+	"github.com/TrueOpen/nexus/internal/checksender"
 	"github.com/TrueOpen/nexus/internal/config"
 	"github.com/TrueOpen/nexus/internal/coordinator"
 	"github.com/TrueOpen/nexus/internal/diffusion"
@@ -333,6 +334,9 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	if err := cfg.ValidateTransport(); err != nil {
+		return nil, err
+	}
+	if err := cfg.ValidateCheckSender(); err != nil {
 		return nil, err
 	}
 	if err := cfg.NodeInventory.Validate(); err != nil {
@@ -676,6 +680,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	sinks := dispatchstream.Sinks{Verifier: coord}
 	var dispatchModule *module
 	var orderPath *orderDispatch
+	var checks *checksender.Sender
 	// attempts holds the winning attempt of every order this Builder dispatched; the output data
 	// plane authorizes and gates by it. It needs the service key that signs the result headers.
 	var attempts *attempt.Book
@@ -709,8 +714,18 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		coordinator.SetRecordGasCap(records, cfg.Dispatch.RecordGasCap())
 		paramsCtx, cancelParams := context.WithTimeout(context.Background(), 30*time.Second)
 		blockInterval, _ := cfg.Chain.TxConfirm.Effective()
+		waiting := checkOrders(registrationChain)
+		if checks, err = newCheckSender(cfg, selfAddr, taskChain, registrationChain, waiting, store, metrics, log); err != nil {
+			cancelParams()
+			_ = store.Close()
+			return nil, err
+		}
+		if checks != nil {
+			waiting = checks // those that had their check orders of the day get no more
+		}
 		orderPath, err = newOrderDispatch(paramsCtx, orderDispatchDeps{
-			ChainID: cfg.Chain.ChainID, BuilderAddress: selfAddr, Config: cfg.Dispatch, InputChunkBytes: cfg.TaskData.ChunkSizeBytes,
+			CheckOrders: waiting,
+			ChainID:     cfg.Chain.ChainID, BuilderAddress: selfAddr, Config: cfg.Dispatch, InputChunkBytes: cfg.TaskData.ChunkSizeBytes,
 			BlockInterval: blockInterval,
 			Signer:        serviceRing, Store: store, TaskChain: taskChain, HubChain: registrationChain, Direct: dispatch,
 			Records: records,
@@ -729,6 +744,10 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		orders.order.Store(orderPath)
 		keyEvents.takeovers.Store(orderPath.Takeovers)
 	} else {
+		if cfg.CheckSender.Enabled {
+			_ = store.Close()
+			return nil, errors.New("check_sender needs direct dispatch: the service key and identity.vrf_key_files")
+		}
 		log.Warn("direct dispatch NOT configured (needs the service key and identity.vrf_key_files); standing handraises are dropped")
 	}
 	streams.SetSinks(sinks)
@@ -1318,6 +1337,10 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	}
 	modules = append(modules, c4.preflight...)
 	modules = append(modules, runtimeModules(taskDataModule, rl, coord, outputModule, streams, ing)...)
+	if checks != nil {
+		// Its orders come through ingress, so it starts after it and stops before it.
+		modules = append(modules, checkSenderModule(checks, ing, int(cfg.TaskData.ChunkSizeBytes)))
+	}
 	if loraGC != nil {
 		modules = append(modules, loraGC.module())
 	}

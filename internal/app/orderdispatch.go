@@ -194,7 +194,9 @@ type orderDispatchDeps struct {
 	Held takeover.Tasks
 	// Attempts is the book of winning attempts the output data plane reads.
 	Attempts *attempt.Book
-	Metrics  *opsmetrics.Registry
+	// CheckOrders lists who waits for a check order; nil sends none.
+	CheckOrders dispatcher.CheckOrders
+	Metrics     *opsmetrics.Registry
 	Log      *slog.Logger
 }
 
@@ -359,7 +361,7 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	od.Dispatcher, err = dispatcher.New(dispatcher.Config{
 		ChainID: deps.ChainID, Builder: deps.BuilderAddress, Dispatch: deps.Config, InputChunkBytes: deps.InputChunkBytes,
 		Signer: deps.Signer, Store: deps.Store, Ledger: od.Ledger, Sessions: od.Sessions,
-		Streams: deps.Direct.Streams, Handraises: deps.Direct.Registry, Drawer: deps.Direct.Drawer, Keys: od.Gate, CheckOrders: checkOrders(hubChain),
+		Streams: deps.Direct.Streams, Handraises: deps.Direct.Registry, Drawer: deps.Direct.Drawer, Keys: od.Gate, CheckOrders: deps.CheckOrders,
 		Inputs: storedInputs{deps.Inputs}, Recorder: od.Recorder, Observer: deps.Observer, Attempts: deps.Attempts, Evidence: od.Evidence,
 		Sync: od.Sync, Metrics: deps.Metrics, Draining: od.draining, Log: deps.Log,
 		Quota: dispatcherQuota, Pricing: pricing, BondFloor: bondFloor, BondMultiple: workerBondMultiple(deps, od), Liability: liabilityFilter,
