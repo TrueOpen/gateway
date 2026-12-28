@@ -354,6 +354,9 @@ type Config struct {
 	Streams    Streams
 	Handraises Handraises
 	Drawer     Drawer
+	// CheckOrders lists the Workers that wait for an admission check; the orders of
+	// Dispatch.AdmissionCheckAccount go to them. nil has no check orders.
+	CheckOrders CheckOrders
 	Keys       Keys
 	Inputs     Inputs
 	Recorder   Recorder
@@ -865,7 +868,7 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 		return err
 	}
 	model := signed.GetOrder().GetModelId()
-	if len(model) != 32 {
+	if len(model) != 32 || d.isCheckOrder(signed.GetOrder()) {
 		return nil
 	}
 	if pool, ok := d.cfg.Drawer.CachedPool(epoch, dispatchdraw.Profile{ModelID: [32]byte(model), Version: signed.GetOrder().GetProfileVersion()}); ok {

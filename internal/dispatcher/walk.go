@@ -443,7 +443,7 @@ func (d *Dispatcher) openRound(ctx context.Context, o *order) (bool, done) {
 	params := d.params.Load()
 	profile := dispatchdraw.Profile{ModelID: [32]byte(signedOrder.GetModelId()), Version: signedOrder.GetProfileVersion()}
 	drawStart := d.clock.Now()
-	draw, err := d.cfg.Drawer.Draw(ctx, [32]byte(signedOrder.GetSessionId()), st.Sequence, esh, profile, params.MaxDrawAttempts)
+	draw, err := d.draw(ctx, signedOrder, st.Sequence, profile, params.MaxDrawAttempts)
 	drawTook := d.clock.Now().Sub(drawStart)
 	d.cfg.Metrics.ObserveStage(opsmetrics.StageDraw, drawTook)
 	o.timing.Add("draw", drawTook)

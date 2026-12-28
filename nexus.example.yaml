@@ -190,6 +190,11 @@ dispatch:
   # order, each refusing operator gets one reject in its reject rate. An INVALID_TICKET without an
   # offer-stage read always counts as a reject.
   input_refusal_limit: 2
+  # User address (bech32) whose orders are check orders. Under the chain's admission check rule a
+  # new Worker gets ordinary orders only after one verified order; the orders of this account go to
+  # the Workers that wait for that and to nobody else. Use the account for nothing else, and set it
+  # only on a chain that has the rule. Empty: this Builder sends no check orders.
+  admission_check_account: ""
   # State the walk rule in every dispatch record. In this order:
   #   1. the chain is upgraded to a version that knows DispatchRecordV1.walk_rule: an earlier one
   #      refuses every record that carries it;

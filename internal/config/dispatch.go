@@ -115,6 +115,11 @@ type DispatchConfig struct {
 	// earlier Builder refuses the records synced to it. From the height on the rule is always stated,
 	// whatever this value.
 	StateWalkRule bool `yaml:"state_walk_rule"`
+	// AdmissionCheckAccount is the user address (bech32) whose orders are check orders: under the
+	// chain's admission check rule they go to the Workers that wait for a check of the model, and
+	// to nobody else. The orders of every other user go to the ordinary pool, where no such Worker
+	// is. Use an account for nothing but check orders. Empty, the default, sends none.
+	AdmissionCheckAccount string `yaml:"admission_check_account"`
 	// InputRefusalLimit ends an order without a winner once Workers of this many distinct operators
 	// read its input at the offer stage and refused it INVALID_TICKET: the input breaks the Workers'
 	// rules, so offering it further only spends their accept windows. The order fails at once,
@@ -537,6 +542,9 @@ func validRejectRateExemptKey(key string) bool {
 }
 
 func (c DispatchConfig) Validate() error {
+	if a := c.AdmissionCheckAccount; a != strings.ToLower(strings.TrimSpace(a)) {
+		return fmt.Errorf("dispatch.admission_check_account %q is not a lowercase bech32 address", a)
+	}
 	for key := range c.RejectRateExemptByProfile {
 		if !validRejectRateExemptKey(key) {
 			return fmt.Errorf("dispatch reject_rate_exempt_by_profile key %q must be <model_id as 64 lowercase hex>@<profile_version>", key)
@@ -719,6 +727,7 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.InlineBacklogMaxBytesPerCortex = envUint64("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_PER_CORTEX", c.InlineBacklogMaxBytesPerCortex)
 	c.InlineBacklogMaxBytesTotal = envUint64("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_TOTAL", c.InlineBacklogMaxBytesTotal)
 	c.InputRefusalLimit = envUint32Clamped("NEXUS_DISPATCH_INPUT_REFUSAL_LIMIT", c.InputRefusalLimit)
+	c.AdmissionCheckAccount = env("NEXUS_DISPATCH_ADMISSION_CHECK_ACCOUNT", c.AdmissionCheckAccount)
 	c.HandraiseIssuedHeightToleranceBlocks = envUint64("NEXUS_DISPATCH_HANDRAISE_ISSUED_HEIGHT_TOLERANCE_BLOCKS", c.HandraiseIssuedHeightToleranceBlocks)
 	c.RecordBatchIntervalMs = envUint64("NEXUS_DISPATCH_RECORD_BATCH_INTERVAL_MS", c.RecordBatchIntervalMs)
 	c.RecordIdleFlush = envBool("NEXUS_DISPATCH_RECORD_IDLE_FLUSH", c.RecordIdleFlush)
