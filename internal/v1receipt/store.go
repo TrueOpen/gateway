@@ -151,6 +151,11 @@ type debtRecord struct {
 	// Alerted* keep each overdue alert to one line.
 	AlertedWindow bool `json:"alerted_window,omitempty"`
 	AlertedHold   bool `json:"alerted_hold,omitempty"`
+	// Waiting: the chain holds the receipt until the Builder that recorded the order has checked it,
+	// and refunds the user otherwise. Its check states that the output is held here; fields made
+	// before that was known are not used.
+	Waiting       bool `json:"waiting,omitempty"`
+	AlertedOutput bool `json:"alerted_output,omitempty"`
 	// Misses counts consecutive reads that found no audit record for the task.
 	Misses int `json:"misses,omitempty"`
 	// ModeMisses counts failed reads of the task's V1 mode.

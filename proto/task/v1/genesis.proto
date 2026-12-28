@@ -148,6 +148,11 @@ message GenesisState {
   V1WiringGenesisState v1_wiring = 120;
   // Fee rule 5. Unset on a chain that never used it.
   FeeRule5GenesisState fee_rule_5 = 121;
+  // Empty unless worker_record_window_blocks was ever set.
+  repeated GatewayStandingState gateway_standings = 122;
+  // Receipt counts by (builder_address, period), kept as long as the period's
+  // other counters.
+  repeated GatewayReceiptCountState gateway_receipt_counts = 126;
 }
 
 // TaskParamsHistoryState retains one superseded parameter body. Version zero

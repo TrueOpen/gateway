@@ -390,7 +390,8 @@ func TestWholeTransactionFailureIsolatesItsEntries(t *testing.T) {
 	h.chain.failTx = 1
 	h.chain.mu.Unlock()
 	h.chain.mine() // the lead batch fails as a whole
-	h.eventually("lead retried alone and applied", true, func() bool { return h.svc.Stats().Applied == 1 })
+	// NOOP when the old failure was read for the resend: TestAStaleFailureOfTheSameHashCostsOnlyAResend.
+	h.eventually("lead retried alone and applied", true, func() bool { st := h.svc.Stats(); return st.Applied+st.Noop == 1 })
 	if h.svc.Stats().TxFailed == 0 {
 		t.Fatal("tx failure not seen")
 	}
@@ -410,7 +411,7 @@ func TestRejectedEntryWithTheWorkersReceiptOnChainBecomesAnAttestationDebt(t *te
 	h.chain.mine()
 	h.eventually("attested via MsgAttestSlowReceipts", true, func() bool {
 		ct, _ := h.chainTask(id)
-		return ct.attested
+		return ct.attested && h.svc.Stats().Debts == 0
 	})
 	ct, _ := h.chainTask(id)
 	if ct.fields.Units != 21 || ct.status != pending {
