@@ -336,9 +336,6 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	if err := cfg.ValidateTransport(); err != nil {
 		return nil, err
 	}
-	if err := cfg.ValidateCheckSender(); err != nil {
-		return nil, err
-	}
 	if err := cfg.NodeInventory.Validate(); err != nil {
 		return nil, err
 	}
@@ -715,12 +712,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		paramsCtx, cancelParams := context.WithTimeout(context.Background(), 30*time.Second)
 		blockInterval, _ := cfg.Chain.TxConfirm.Effective()
 		waiting := checkOrders(registrationChain)
-		if checks, err = newCheckSender(cfg, selfAddr, taskChain, registrationChain, waiting, store, metrics, log); err != nil {
-			cancelParams()
-			_ = store.Close()
-			return nil, err
-		}
-		if checks != nil {
+		if checks = startableCheckSender(cfg, selfAddr, taskChain, registrationChain, waiting, store, metrics, log); checks != nil {
 			waiting = checks // those that had their check orders of the day get no more
 		}
 		orderPath, err = newOrderDispatch(paramsCtx, orderDispatchDeps{
@@ -745,8 +737,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		keyEvents.takeovers.Store(orderPath.Takeovers)
 	} else {
 		if cfg.CheckSender.Enabled {
-			_ = store.Close()
-			return nil, errors.New("check_sender needs direct dispatch: the service key and identity.vrf_key_files")
+			checkSenderOff(log, metrics, errors.New("check_sender needs direct dispatch: the service key and identity.vrf_key_files"))
 		}
 		log.Warn("direct dispatch NOT configured (needs the service key and identity.vrf_key_files); standing handraises are dropped")
 	}
@@ -1338,7 +1329,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	modules = append(modules, c4.preflight...)
 	modules = append(modules, runtimeModules(taskDataModule, rl, coord, outputModule, streams, ing)...)
 	if checks != nil {
-		// Its orders come through ingress, so it starts after it and stops before it.
+		// Its orders come through ingress, so it starts after it.
 		modules = append(modules, checkSenderModule(checks, ing, int(cfg.TaskData.ChunkSizeBytes)))
 	}
 	if loraGC != nil {

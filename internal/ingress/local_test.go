@@ -2,8 +2,10 @@ package ingress
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +111,15 @@ func TestACheckOrderPassesTheIntake(t *testing.T) {
 	}
 	if o := <-orders; o.OrderSequence != 7 || o.ModelID != model || o.User != state.Owner {
 		t.Fatalf("order %+v", o)
+	}
+}
+
+func TestAPanicOfTheIntakeEndsOnlyTheOrder(t *testing.T) {
+	var handler http.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })
+	s := &Server{}
+	s.local.Store(&handler)
+	_, err := s.OpenTaskLocally(context.Background(), &nexusv1.OpenTaskHeader{}, make([]byte, 1<<20), 1024)
+	if !errors.Is(err, checksender.ErrPanic) || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("OpenTaskLocally = %v", err)
 	}
 }

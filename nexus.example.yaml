@@ -321,7 +321,8 @@ dispatch:
 # with this Builder, funds it, and registers the address of key_file (logged at the start) as the
 # session's key, with a spend cap and an expiry height. This Builder never needs the key of the
 # account itself. When the session runs low, is closed or its key expires, only the check orders
-# stop, with the alert admission_check_orders_stopped. Set it on ONE Builder, like the account.
+# stop, with the alert admission_check_orders_stopped. The same alert at the start tells of a mistake
+# in this section: the Builder runs, without check orders. Set it on ONE Builder, like the account.
 check_sender:
   enabled: false
   session_id: ""

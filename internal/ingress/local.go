@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 
 	"connectrpc.com/connect"
 
 	nexusv1 "github.com/TrueOpen/nexus/gen/trueopen/nexus/v1"
 	"github.com/TrueOpen/nexus/gen/trueopen/nexus/v1/nexusv1connect"
+	"github.com/TrueOpen/nexus/internal/checksender"
 )
 
 // OpenTaskLocally sends an order of this process through the intake of the network's users. The
@@ -51,7 +54,16 @@ func (s *Server) setLocal(service nexusv1connect.IngressAPIHandler) {
 // localTransport answers a request with a handler of this process, once it has ended.
 type localTransport struct{ handler http.Handler }
 
-func (t localTransport) Do(r *http.Request) (*http.Response, error) {
+func (t localTransport) Do(r *http.Request) (response *http.Response, err error) {
+	// net/http ends only the request of a handler that panics. Here nothing else would.
+	defer func() {
+		if p := recover(); p != nil {
+			if r.Body != nil {
+				_ = r.Body.Close()
+			}
+			response, err = nil, fmt.Errorf("%w: %v\n%s", checksender.ErrPanic, p, debug.Stack())
+		}
+	}()
 	served := r.Clone(r.Context())
 	if served.Body == nil {
 		served.Body = http.NoBody

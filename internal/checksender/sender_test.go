@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"regexp"
@@ -169,6 +170,23 @@ func TestOneOrderAtATime(t *testing.T) {
 	w.look(false, 2)
 }
 
+func TestARecordThatIsNotReadableYetIsAwaited(t *testing.T) {
+	w := newWorld(t)
+	w.waiting[modelA] = []string{"n1"}
+	w.look(true, 1)
+	w.session.NextExpectedSequence++
+	w.look(true, 1)
+	w.winners[4] = "n1"
+	w.look(true, 2)
+	if w.day.Orders["n1"] != 1 {
+		t.Fatalf("counted %v", w.day.Orders)
+	}
+	// One that the chain never shows does not block the next.
+	w.session.NextExpectedSequence++
+	w.head += recordIn + heightsBehind + 1
+	w.look(true, 3)
+}
+
 func TestAnOrderNobodyTookIsSentAgain(t *testing.T) {
 	for _, refuse := range []error{nil, errors.New("intake is closed")} {
 		w := newWorld(t)
@@ -272,6 +290,40 @@ func TestTheOrdersStopWithAnAlert(t *testing.T) {
 	w.session.Spent = "4600"
 	w.waiting[modelA] = []string{"n1"}
 	w.look(true, 1)
+}
+
+func TestAPanicEndsOnlyTheCheckOrders(t *testing.T) {
+	for name, submit := range map[string]Submit{
+		"in the sender": func(context.Context, *nexusv1.OpenTaskHeader, []byte) error { panic("boom") },
+		"in the intake": func(context.Context, *nexusv1.OpenTaskHeader, []byte) error { return fmt.Errorf("%w: boom", ErrPanic) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.waiting[modelA] = []string{"n1"}
+			calls := 0
+			w.SetSubmit(func(ctx context.Context, h *nexusv1.OpenTaskHeader, in []byte) error {
+				calls++
+				return submit(ctx, h, in)
+			})
+			for range 3 {
+				if busy, err := w.guarded(context.Background()); busy || err != nil {
+					t.Fatalf("busy %v, %v", busy, err)
+				}
+				w.head += recordIn + heightsBehind + 1
+			}
+			if calls != 1 || w.alerts() != 1 || !strings.Contains(w.log.String(), "reason=panic") || !strings.Contains(w.log.String(), "boom") {
+				t.Fatalf("%d orders, log %s", calls, w.log.String())
+			}
+			w.now = w.now.Add(alertEvery)
+			if _, _ = w.guarded(context.Background()); w.alerts() != 2 {
+				t.Fatal("the alert is repeated")
+			}
+			// The dispatcher still reads the list.
+			if got, err := w.Waiting(context.Background(), modelA); err != nil || len(got) != 1 {
+				t.Fatalf("waiting %v, %v", got, err)
+			}
+		})
+	}
 }
 
 func TestEveryOrderNeedsAnInputOfItsOwn(t *testing.T) {

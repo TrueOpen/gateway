@@ -22,11 +22,30 @@ import (
 // maxCheckInputBytes bounds an input file of check_sender.orders.
 const maxCheckInputBytes = 32 << 20
 
+// startableCheckSender is newCheckSender for a Builder that starts in any case: a mistake in
+// check_sender costs it the check orders, not the orders of its users.
+func startableCheckSender(cfg config.Config, builder string, task, hub chaincli.Client, waiting dispatcher.CheckOrders, store kv.Store, metrics *opsmetrics.Registry, log *slog.Logger) *checksender.Sender {
+	s, err := newCheckSender(cfg, builder, task, hub, waiting, store, metrics, log)
+	if err != nil {
+		checkSenderOff(log, metrics, err)
+		return nil
+	}
+	return s
+}
+
+func checkSenderOff(log *slog.Logger, metrics *opsmetrics.Registry, err error) {
+	metrics.Inc(opsmetrics.CounterCheckOrders, "misconfigured")
+	log.Error("check orders are off until the next start; other orders go on", "alert", checksender.Alert, "reason", "misconfigured", "err", err)
+}
+
 // newCheckSender builds the sender of check orders, nil when check_sender is off.
 func newCheckSender(cfg config.Config, builder string, task, hub chaincli.Client, waiting dispatcher.CheckOrders, store kv.Store, metrics *opsmetrics.Registry, log *slog.Logger) (*checksender.Sender, error) {
 	c := cfg.CheckSender
 	if !c.Enabled {
 		return nil, nil
+	}
+	if err := cfg.ValidateCheckSender(); err != nil {
+		return nil, err
 	}
 	if waiting == nil {
 		return nil, errors.New("check_sender: the chain client does not read admission checks")

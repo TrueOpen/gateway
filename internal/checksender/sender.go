@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ import (
 
 // Alert is the "alert" of the log line that says that the check orders stopped.
 const Alert = "admission_check_orders_stopped"
+
+// ErrPanic is in the error of a Submit whose intake panicked.
+var ErrPanic = errors.New("panic")
 
 const (
 	keyPending = "pending"
@@ -97,6 +101,7 @@ type Sender struct {
 
 	next      int // the template to look at first
 	stopped   string
+	broken    string // what panicked; no order is sent until the next start
 	alertedAt time.Time
 
 	mu  sync.Mutex
@@ -168,7 +173,7 @@ func (s *Sender) Start(context.Context) error {
 		for {
 			wait := s.cfg.Settings.Interval
 			round, end := context.WithTimeout(ctx, roundTimeout)
-			busy, err := s.round(round)
+			busy, err := s.guarded(round)
 			end()
 			if err != nil && ctx.Err() == nil {
 				s.cfg.Log.Warn("check orders: this round failed", "err", err)
@@ -215,6 +220,26 @@ func (s *Sender) Waiting(ctx context.Context, modelID string) ([]string, error) 
 	return slices.DeleteFunc(slices.Clone(all), func(operator string) bool {
 		return s.day.Orders[operator] >= s.cfg.Settings.MaxOrdersPerNodePerDay
 	}), nil
+}
+
+// guarded is round, except that a panic, here or in the intake, ends the check orders and nothing
+// else: it is a fault of the program, which another order may well meet again.
+func (s *Sender) guarded(ctx context.Context) (busy bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.broken = fmt.Sprintf("%v\n%s", p, debug.Stack())
+		} else if errors.Is(err, ErrPanic) {
+			s.broken = err.Error()
+		}
+		if s.broken != "" {
+			s.stop("panic", s.broken)
+			busy, err = false, nil
+		}
+	}()
+	if s.broken != "" {
+		return false, nil
+	}
+	return s.round(ctx)
 }
 
 // round follows the order on its way and sends the next one. busy asks for another round soon.
@@ -265,6 +290,9 @@ func (s *Sender) follow(ctx context.Context, head uint64, session chaincli.Sessi
 		record, err := s.cfg.Task.QueryDispatchRecordByOrder(ctx, s.session, p.Sequence)
 		if err != nil && !errors.Is(err, chaincli.ErrNotFound) {
 			return true, err
+		}
+		if record == nil && head <= p.Deadline+heightsBehind {
+			return true, nil // the record comes from a chain node that is behind; ask again
 		}
 		winner := record.GetWinner().GetOperatorAddress()
 		if winner != "" {
