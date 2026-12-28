@@ -24,6 +24,7 @@ environment also go into the image; the build prints them.
   For any chain that is not a test chain the build stops unless `ingress.require_sdk_envelope` is `true`.
 
 `networks/testnet` is the configuration of trueopen-testnet-1. If a node changes its TLS key, the image must be rebuilt.
+A rebuilt image has other measurements: add it to the signed release list first, then switch the gateway to it.
 
 ## Release
 
