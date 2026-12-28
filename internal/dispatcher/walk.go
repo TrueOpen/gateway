@@ -494,7 +494,15 @@ func (d *Dispatcher) openRound(ctx context.Context, o *order) (bool, done) {
 			}
 			stickyDec = stickyDecision{deterministic: sticky}
 		}
+	} else if st.Resent {
+		if wait, reason := d.recheckSticky(ctx, o, session, draw); reason != nil {
+			return false, d.fail(o, reason)
+		} else if wait {
+			o.parked = true
+			return false, done{}
+		}
 	}
+	st.Resent = false
 	root, _ := d.cfg.Handraises.LatestRootForOrder(esh)
 	if root != nil && root.Root.GetServiceAuthorizationNonce() != d.cfg.Signer.Key().Nonce {
 		// A cutover just made another key current; the registry signs the same leaves again

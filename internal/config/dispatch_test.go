@@ -290,3 +290,14 @@ func TestRejectRateExemptByProfileKeys(t *testing.T) {
 		t.Fatalf("version without an entry: %+v", got)
 	}
 }
+
+func TestOffDrawSwitchesNamesEverySwitchThatReordersWorkers(t *testing.T) {
+	c := defaultDispatch()
+	if on := c.OffDrawSwitches(); len(on) != 0 {
+		t.Fatalf("default config: %v", on)
+	}
+	c.EnableNonblockingSticky, c.EnablePrefixAffinity, c.BillingDemotion.Enabled = true, true, true
+	if on := c.OffDrawSwitches(); len(on) != 3 {
+		t.Fatalf("switches = %v", on)
+	}
+}

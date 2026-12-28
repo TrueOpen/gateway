@@ -726,7 +726,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		}
 		st.TaskID, st.TaskHash, st.SignedOrder = o.TaskID, o.TaskHash, o.SignedOrder
 		st.InputTokens = o.InputTokensAttestation
-		st.Phase, st.FailReason, st.NewRound = phaseDispatching, "", true
+		st.Phase, st.FailReason, st.NewRound, st.Resent = phaseDispatching, "", true, true
 		st.Accept, st.AcceptDigest, st.Record = nil, nil, nil
 		st.Windows = windows
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {

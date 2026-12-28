@@ -192,9 +192,14 @@ type DispatchConfig struct {
 	QuotaEstimate QuotaEstimateConfig `yaml:"quota_estimate"`
 	// BillingDemotion configures the V1 C6 binomial anomaly-rate Worker demotion, the model-level
 	// rule breaker and the cross-restart pending-withdrawal snapshot check. The billing check
-	// itself (the D5 service) is Config.BillingCheck. Disabled by default (Enabled=false), so
-	// dispatch is unchanged until V1 protocol activation.
+	// itself (the D5 service) is Config.BillingCheck. Disabled by default (Enabled=false): it moves
+	// demoted Workers behind others, and the chain's draw knows nothing of that, so every record it
+	// reorders is challengeable under current chain rules.
 	BillingDemotion BillingDemotionConfig `yaml:"billing_demotion"`
+	// AllowOffDrawOrder lets the Builder start with one of the switches OffDrawSwitches names. The
+	// records such a switch reorders can be challenged and penalized, so it is for test networks
+	// only. Default false: the Builder refuses to start with such a switch on.
+	AllowOffDrawOrder bool `yaml:"allow_off_draw_order"`
 	// AnswerGasBase and AnswerGasPerByte give a compensation rebuttal or dispatch challenge
 	// response its gas limit: AnswerGasBase + AnswerGasPerByte for each encoded byte of the Msg
 	// (it carries a whole record or roster). An answer that runs out of gas goes again with more.
@@ -365,6 +370,25 @@ func defaultDispatch() DispatchConfig {
 		AnswerGasPerByte:                     30,
 		FailedOrderRetention:                 DefaultFailedOrderRetention,
 	}
+}
+
+// OffDrawSwitches names the switches that are on and make this Builder ask Workers in another order
+// than the chain's draw. Its records can then be challenged with MsgChallengeDispatchDraw.
+func (c DispatchConfig) OffDrawSwitches() []string {
+	var on []string
+	for _, s := range []struct {
+		name string
+		on   bool
+	}{
+		{"dispatch.enable_nonblocking_sticky", c.EnableNonblockingSticky},
+		{"dispatch.enable_prefix_affinity", c.EnablePrefixAffinity},
+		{"dispatch.billing_demotion.enabled", c.BillingDemotion.Enabled},
+	} {
+		if s.on {
+			on = append(on, s.name)
+		}
+	}
+	return on
 }
 
 // DefaultFailedOrderRetention is the default dispatch.failed_order_retention.
@@ -699,6 +723,7 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.QuotaEstimate.MinOutputTokens = envUint64("NEXUS_DISPATCH_QUOTA_ESTIMATE_MIN_TOKENS", c.QuotaEstimate.MinOutputTokens)
 	c.QuotaEstimate.SafetyFactorBps = envUint32Clamped("NEXUS_DISPATCH_QUOTA_ESTIMATE_SAFETY_FACTOR_BPS", c.QuotaEstimate.SafetyFactorBps)
 	c.QuotaEstimate.WindowSamples = envUint32Clamped("NEXUS_DISPATCH_QUOTA_ESTIMATE_WINDOW_SAMPLES", c.QuotaEstimate.WindowSamples)
+	c.AllowOffDrawOrder = envBool("NEXUS_DISPATCH_ALLOW_OFF_DRAW_ORDER", c.AllowOffDrawOrder)
 	c.BillingDemotion.Enabled = envBool("NEXUS_DISPATCH_BILLING_DEMOTION_ENABLED", c.BillingDemotion.Enabled)
 	c.BillingDemotion.AnomalyMinSamples = envUint32Clamped("NEXUS_DISPATCH_BILLING_ANOMALY_MIN_SAMPLES", c.BillingDemotion.AnomalyMinSamples)
 	c.BillingDemotion.WindowOrders = envUint32Clamped("NEXUS_DISPATCH_BILLING_WINDOW_ORDERS", c.BillingDemotion.WindowOrders)
