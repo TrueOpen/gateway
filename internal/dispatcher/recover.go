@@ -49,6 +49,9 @@ func (d *Dispatcher) recover(ctx context.Context) error {
 			return fmt.Errorf("dispatch state %s/%d: %w", st.SessionID, st.Sequence, err)
 		}
 		d.register(o)
+		if operator := st.checkedOperator(); operator != "" {
+			d.takeCheckTurn(o, operator)
+		}
 		d.syncOrder(st)
 		switch {
 		case !live:

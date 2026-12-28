@@ -118,7 +118,9 @@ type DispatchConfig struct {
 	// AdmissionCheckAccount is the user address (bech32) whose orders are check orders: under the
 	// chain's admission check rule they go to the Workers that wait for a check of the model, and
 	// to nobody else. The orders of every other user go to the ordinary pool, where no such Worker
-	// is. Use an account for nothing but check orders. Empty, the default, sends none.
+	// is. Use an account for nothing but check orders, and set it on one Builder only: a Worker
+	// gets one check order at a time, which Builders do not agree among themselves. Empty, the
+	// default, sends none.
 	AdmissionCheckAccount string `yaml:"admission_check_account"`
 	// InputRefusalLimit ends an order without a winner once Workers of this many distinct operators
 	// read its input at the offer stage and refused it INVALID_TICKET: the input breaks the Workers'

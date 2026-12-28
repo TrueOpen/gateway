@@ -22,8 +22,9 @@ const (
 	maxAdmissionCheckPages  = 100
 )
 
-// QueryWaitingAdmissionChecks pages hub.v1.Query/AdmissionChecks. A row that ends between two pages
-// is harmless, since the chain looks at the row again when it admits the record.
+// QueryWaitingAdmissionChecks pages hub.v1.Query/AdmissionChecks. The answer is as old as its first
+// page: the chain refuses the record of a Worker whose check has started or ended since, which is
+// why a Worker gets one check order at a time.
 func (c *client) QueryWaitingAdmissionChecks(ctx context.Context, modelID string) ([]string, error) {
 	var waiting []string
 	var token []byte

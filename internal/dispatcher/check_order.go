@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
@@ -46,4 +47,89 @@ func (d *Dispatcher) draw(ctx context.Context, o *taskv1.TaskOrderV3, sequence u
 		return nil, fmt.Errorf("%w: no Worker waits for its check", dispatchdraw.ErrNoCapacity)
 	}
 	return drawer.DrawCheck(ctx, session, sequence, esh, profile, maxAttempts, waiting)
+}
+
+// checkTurns gives a Worker one check order of a model at a time. The chain takes a second one
+// for a check that has started, so until the first is on chain nobody else may offer another.
+// The turns are those of this Builder alone, which is why one Builder sends the check orders.
+type checkTurns struct {
+	mu    sync.Mutex
+	turns map[checkTurn]checkTurnHolder
+}
+
+type checkTurn struct{ operator, model string }
+
+// checkTurnHolder is the order that has the turn, until the chain admits its record no more.
+type checkTurnHolder struct {
+	order    string
+	deadline uint64
+}
+
+// take gives the order the turn unless another order has it at head.
+func (t *checkTurns) take(turn checkTurn, order string, deadline, head uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, h := range t.turns {
+		if head > h.deadline {
+			delete(t.turns, k)
+		}
+	}
+	if h, ok := t.turns[turn]; ok && h.order != order {
+		return false
+	}
+	if t.turns == nil {
+		t.turns = map[checkTurn]checkTurnHolder{}
+	}
+	t.turns[turn] = checkTurnHolder{order: order, deadline: deadline}
+	return true
+}
+
+// release ends the turns of the order.
+func (t *checkTurns) release(order string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, h := range t.turns {
+		if h.order == order {
+			delete(t.turns, k)
+		}
+	}
+}
+
+// takeCheckTurn reports whether a check order may be offered to operator. An order of any other
+// kind always may. Caller holds o.mu.
+func (d *Dispatcher) takeCheckTurn(o *order, operator string) bool {
+	signed := o.signed.GetOrder()
+	if !d.isCheckOrder(signed) {
+		return true
+	}
+	d.endCheckTurn(o)
+	entry, ok := d.cfg.Ledger.Get(o.st.SessionID, o.st.Sequence)
+	if !ok {
+		return false
+	}
+	return d.checks.take(checkTurn{operator: operator, model: hex.EncodeToString(signed.GetModelId())}, o.key(), d.recordDeadline(o, entry), d.cfg.Sessions.Head())
+}
+
+// endCheckTurn ends the turn of an order whose Worker owes no answer and holds no accept of it.
+// Any other turn lasts until the record is on chain or can no longer be. Caller holds o.mu.
+func (d *Dispatcher) endCheckTurn(o *order) {
+	if o.st.checkedOperator() == "" {
+		d.checks.release(o.key())
+	}
+}
+
+// checkedOperator is the Worker that may still act on the last ticket of the order: it is out, or
+// its accept arrived, whatever became of the order since.
+func (s *orderState) checkedOperator() string {
+	for i := len(s.Rounds) - 1; i >= 0; i-- {
+		if n := len(s.Rounds[i].Attempts); n > 0 {
+			switch a := s.Rounds[i].Attempts[n-1]; a.Outcome {
+			case outcomeRejected, outcomeTimeout:
+				return ""
+			default:
+				return a.Operator
+			}
+		}
+	}
+	return ""
 }
