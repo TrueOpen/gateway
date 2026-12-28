@@ -161,9 +161,11 @@ func (e *orderEvents) SessionKeyUpdated(sessionID string) {
 
 // orderDispatchDeps are what newOrderDispatch wires together.
 type orderDispatchDeps struct {
-	ChainID         string
-	BuilderAddress  string
-	Config          config.DispatchConfig
+	ChainID        string
+	BuilderAddress string
+	Config         config.DispatchConfig
+	// BlockInterval is the expected time between blocks; 0 takes the default of chain.tx_confirm.
+	BlockInterval   time.Duration
 	InputChunkBytes uint64
 	// Signer holds this Builder's service keys and signs with the chain's current one.
 	Signer *servicekey.Ring

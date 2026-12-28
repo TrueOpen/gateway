@@ -708,9 +708,11 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		records := coordinator.NewRecordSubmitter(log, taskChain, serviceSG, cfg.Chain, taskSubmitter)
 		coordinator.SetRecordGasCap(records, cfg.Dispatch.RecordGasCap())
 		paramsCtx, cancelParams := context.WithTimeout(context.Background(), 30*time.Second)
+		blockInterval, _ := cfg.Chain.TxConfirm.Effective()
 		orderPath, err = newOrderDispatch(paramsCtx, orderDispatchDeps{
 			ChainID: cfg.Chain.ChainID, BuilderAddress: selfAddr, Config: cfg.Dispatch, InputChunkBytes: cfg.TaskData.ChunkSizeBytes,
-			Signer: serviceRing, Store: store, TaskChain: taskChain, HubChain: registrationChain, Direct: dispatch,
+			BlockInterval: blockInterval,
+			Signer:        serviceRing, Store: store, TaskChain: taskChain, HubChain: registrationChain, Direct: dispatch,
 			Records: records,
 			Keys:    handraise.ChainServiceKeys{Resolver: keyCache, AddressPrefix: cfg.Identity.Bech32Prefix, Ring: serviceRing},
 			Inputs:  taskStore, Observer: coord, Tasks: coord, Held: coord, Attempts: attempts, Metrics: metrics, Log: log,
