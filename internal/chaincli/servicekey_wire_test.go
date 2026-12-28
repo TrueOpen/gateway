@@ -48,6 +48,8 @@ type hubQueryStub struct {
 	err      error
 	// checks are the pages of AdmissionChecks; nil leaves it unimplemented.
 	checks [][]*hubv1.AdmissionCheckState
+	// height is the chain's, and lost counts the next pages that it no longer answers.
+	height, lost int
 }
 
 func (s *hubQueryStub) CurrentServiceKey(
