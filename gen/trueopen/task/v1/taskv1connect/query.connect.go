@@ -170,6 +170,9 @@ const (
 	QueryV1TaskBillingInputsProcedure = "/task.v1.Query/V1TaskBillingInputs"
 	// QueryGatewayStandingProcedure is the fully-qualified name of the Query's GatewayStanding RPC.
 	QueryGatewayStandingProcedure = "/task.v1.Query/GatewayStanding"
+	// QueryGatewayReceiptCountsProcedure is the fully-qualified name of the Query's
+	// GatewayReceiptCounts RPC.
+	QueryGatewayReceiptCountsProcedure = "/task.v1.Query/GatewayReceiptCounts"
 )
 
 // QueryClient is a client for the task.v1.Query service.
@@ -308,6 +311,9 @@ type QueryClient interface {
 	// GatewayStanding returns the heights at which a gateway could not record
 	// orders. NotFound when the chain keeps no row for it.
 	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+	// the chain, by settlement period in ascending order.
+	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
 }
 
 // NewQueryClient constructs a client for the task.v1.Query service. By default, it uses the Connect
@@ -675,6 +681,12 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("GatewayStanding")),
 			connect.WithClientOptions(opts...),
 		),
+		gatewayReceiptCounts: connect.NewClient[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse](
+			httpClient,
+			baseURL+QueryGatewayReceiptCountsProcedure,
+			connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -739,6 +751,7 @@ type queryClient struct {
 	v1PanelVote                         *connect.Client[v1.QueryV1PanelVoteRequest, v1.QueryV1PanelVoteResponse]
 	v1TaskBillingInputs                 *connect.Client[v1.QueryV1TaskBillingInputsRequest, v1.QueryV1TaskBillingInputsResponse]
 	gatewayStanding                     *connect.Client[v1.QueryGatewayStandingRequest, v1.QueryGatewayStandingResponse]
+	gatewayReceiptCounts                *connect.Client[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse]
 }
 
 // Params calls task.v1.Query.Params.
@@ -1036,6 +1049,11 @@ func (c *queryClient) GatewayStanding(ctx context.Context, req *connect.Request[
 	return c.gatewayStanding.CallUnary(ctx, req)
 }
 
+// GatewayReceiptCounts calls task.v1.Query.GatewayReceiptCounts.
+func (c *queryClient) GatewayReceiptCounts(ctx context.Context, req *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
+	return c.gatewayReceiptCounts.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the task.v1.Query service.
 type QueryHandler interface {
 	// Params returns Task parameters.
@@ -1172,6 +1190,9 @@ type QueryHandler interface {
 	// GatewayStanding returns the heights at which a gateway could not record
 	// orders. NotFound when the chain keeps no row for it.
 	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+	// the chain, by settlement period in ascending order.
+	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1535,6 +1556,12 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("GatewayStanding")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryGatewayReceiptCountsHandler := connect.NewUnaryHandler(
+		QueryGatewayReceiptCountsProcedure,
+		svc.GatewayReceiptCounts,
+		connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1655,6 +1682,8 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryV1TaskBillingInputsHandler.ServeHTTP(w, r)
 		case QueryGatewayStandingProcedure:
 			queryGatewayStandingHandler.ServeHTTP(w, r)
+		case QueryGatewayReceiptCountsProcedure:
+			queryGatewayReceiptCountsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1898,4 +1927,8 @@ func (UnimplementedQueryHandler) V1TaskBillingInputs(context.Context, *connect.R
 
 func (UnimplementedQueryHandler) GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayStanding is not implemented"))
+}
+
+func (UnimplementedQueryHandler) GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayReceiptCounts is not implemented"))
 }

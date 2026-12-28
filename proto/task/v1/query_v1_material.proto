@@ -238,3 +238,13 @@ message QueryGatewayStandingRequest {
 message QueryGatewayStandingResponse {
   GatewayStandingState standing = 1;
 }
+
+// QueryGatewayReceiptCountsRequest selects one gateway.
+message QueryGatewayReceiptCountsRequest {
+  string builder_address = 1;
+}
+
+// QueryGatewayReceiptCountsResponse returns the periods the chain still keeps.
+message QueryGatewayReceiptCountsResponse {
+  repeated GatewayReceiptCountState counts = 1;
+}
