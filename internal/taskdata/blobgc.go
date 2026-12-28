@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 )
 
 // blobWatch records the blob hashes that metadata writes referenced while one blob collection ran
@@ -51,10 +53,51 @@ func (s *Store) watched(watch *blobWatch, hash string) bool {
 	return ok
 }
 
+// A collection for one removed object reads every metadata record, so its cost grows with the
+// number of objects held while removals grow with the order rate. After a collection that took
+// longer than collectFloor, the next one waits collectIdleFactor times as long as it took, which
+// bounds this work to a small part of one core whatever the number of objects.
+const (
+	collectFloor      = time.Millisecond
+	collectIdleFactor = 19
+)
+
+// collectPace decides whether a removal may collect its blob at once.
+type collectPace struct {
+	mu        sync.Mutex
+	running   bool
+	notBefore time.Time
+}
+
+// begin reports whether a collection may run now; end must follow when it does.
+func (p *collectPace) begin(now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.running || now.Before(p.notBefore) {
+		return false
+	}
+	p.running = true
+	return true
+}
+
+func (p *collectPace) end(start, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.running = false
+	if took := now.Sub(start); took > collectFloor {
+		p.notBefore = now.Add(collectIdleFactor * took)
+	}
+}
+
 // collectBlob removes the blob hash names when no metadata record references it, without holding
 // the exclusive maintenance lock for the metadata scan. Every other unreferenced blob is left to
-// the next Sweep.
+// the next Sweep, and so is this one while collectPace holds collections back.
 func (s *Store) collectBlob(hash string) error {
+	start := time.Now()
+	if !s.collectPace.begin(start) {
+		return nil
+	}
+	defer func() { s.collectPace.end(start, time.Now()) }()
 	watch := s.watchBlobs()
 	defer s.unwatchBlobs(watch)
 	records, err := s.loadMetadataRecords()
