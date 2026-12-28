@@ -17,6 +17,7 @@ type fakeLiabilityChain struct {
 	poolRule     uint32
 	epochLength  uint64
 	bonds        map[string]*hubv1.ServiceBondState
+	admissions   map[string]*chaincli.BondAdmission
 	bondNotFound map[string]bool
 	nodes        map[string]chaincli.CortexNodeState
 	bondReads    int
@@ -37,12 +38,12 @@ func (f *fakeLiabilityChain) QueryCurrentCandidatePool(context.Context) (*hubv1.
 func (f *fakeLiabilityChain) QueryEpochLengthBlocks(context.Context) (uint64, error) {
 	return f.epochLength, nil
 }
-func (f *fakeLiabilityChain) QueryServiceBond(_ context.Context, op string) (*hubv1.ServiceBondState, error) {
+func (f *fakeLiabilityChain) QueryServiceBond(_ context.Context, op string) (chaincli.ServiceBond, error) {
 	f.bondReads++
 	if f.bondNotFound[op] {
-		return nil, chaincli.ErrNotFound
+		return chaincli.ServiceBond{}, chaincli.ErrNotFound
 	}
-	return f.bonds[op], nil
+	return chaincli.ServiceBond{State: f.bonds[op], Admission: f.admissions[op]}, nil
 }
 func (f *fakeLiabilityChain) QueryCortexNode(_ context.Context, op string) (chaincli.CortexNodeState, error) {
 	f.nodeReads++
@@ -208,5 +209,42 @@ func TestWorkerLiabilityMissingBondTreatedAsZero(t *testing.T) {
 	wl.head = func() uint64 { return 101 }
 	if !wl.CanTakeOrder(context.Background(), "w-nobond", true, 50) {
 		t.Fatal("expected ErrNotFound bond with active_task_liability_count < cap to be allowed")
+	}
+}
+
+// A chain that reports what it counts at admission is followed as it is; the bond row does not
+// take part then, nor does the epoch.
+func TestWorkerLiabilityFollowsTheReportedAdmission(t *testing.T) {
+	chain := &fakeLiabilityChain{
+		// An order value of 60 asks for 3000.
+		lp: chaincli.LiabilityParams{MinTaskLiability: 1000, TaskLiabilityOrderCoverageBps: 500_000, UnstakedInflightCap: 2, WeightRuleVersion: 2, StakelessAdmission: true},
+		bonds: map[string]*hubv1.ServiceBondState{
+			"funds":       {ActiveBond: 2000},
+			"funds-short": {ActiveBond: 2000},
+			"reserved":    {ActiveBond: 9000, ReservedLiability: 1000},
+			"funds-only":  {},
+			"nothing":     {ActiveBond: 9000},
+			"pending":     {ActiveBond: 9000, EffectiveActiveBond: 1000, EffectiveBondEpoch: 9},
+			"unreported":  {ActiveBond: 2000},
+		},
+		admissions: map[string]*chaincli.BondAdmission{
+			"funds":       {Effective: 3000, Available: 3000},
+			"funds-short": {Effective: 2999, Available: 2999},
+			"reserved":    {Effective: 9000, Available: 2999},
+			"funds-only":  {Effective: 3000, Available: 3000},
+			"nothing":     {},
+			"pending":     {Effective: 3000, Available: 3000},
+		},
+		nodes: map[string]chaincli.CortexNodeState{"nothing": {ActiveTaskLiabilityCount: 2}},
+	}
+	l := newWorkerLiability(chain, chain, func() time.Time { return time.Unix(1000, 0) }, func() uint64 { return 250 })
+	for operator, want := range map[string]bool{"funds": true, "funds-short": false, "reserved": false, "funds-only": true,
+		"nothing": false, "pending": true, "unreported": false} {
+		if got := l.CanTakeOrder(context.Background(), operator, true, 60); got != want {
+			t.Errorf("%s: can take = %v, want %v", operator, got, want)
+		}
+	}
+	if chain.nodeReads != 1 {
+		t.Errorf("node reads = %d, want 1: only a bond of zero is judged by the open tasks", chain.nodeReads)
 	}
 }

@@ -150,6 +150,8 @@ const (
 	MsgSweepDeadlineProcedure = "/task.v1.Msg/SweepDeadline"
 	// MsgRecordDispatchProcedure is the fully-qualified name of the Msg's RecordDispatch RPC.
 	MsgRecordDispatchProcedure = "/task.v1.Msg/RecordDispatch"
+	// MsgRecordOwnDispatchProcedure is the fully-qualified name of the Msg's RecordOwnDispatch RPC.
+	MsgRecordOwnDispatchProcedure = "/task.v1.Msg/RecordOwnDispatch"
 	// MsgClaimDispatchCompensationProcedure is the fully-qualified name of the Msg's
 	// ClaimDispatchCompensation RPC.
 	MsgClaimDispatchCompensationProcedure = "/task.v1.Msg/ClaimDispatchCompensation"
@@ -330,6 +332,8 @@ type MsgClient interface {
 	SweepDeadline(context.Context, *connect.Request[v1.MsgSweepDeadline]) (*connect.Response[v1.MsgSweepDeadlineResponse], error)
 	// RecordDispatch executes the RecordDispatch operation.
 	RecordDispatch(context.Context, *connect.Request[v1.MsgRecordDispatch]) (*connect.Response[v1.MsgRecordDispatchResponse], error)
+	// RecordOwnDispatch records an accepted order through its Worker.
+	RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error)
 	// ClaimDispatchCompensation executes the ClaimDispatchCompensation operation.
 	ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error)
 	// RebutDispatchCompensation executes the RebutDispatchCompensation operation.
@@ -669,6 +673,12 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("RecordDispatch")),
 			connect.WithClientOptions(opts...),
 		),
+		recordOwnDispatch: connect.NewClient[v1.MsgRecordOwnDispatch, v1.MsgRecordOwnDispatchResponse](
+			httpClient,
+			baseURL+MsgRecordOwnDispatchProcedure,
+			connect.WithSchema(msgMethods.ByName("RecordOwnDispatch")),
+			connect.WithClientOptions(opts...),
+		),
 		claimDispatchCompensation: connect.NewClient[v1.MsgClaimDispatchCompensation, v1.MsgClaimDispatchCompensationResponse](
 			httpClient,
 			baseURL+MsgClaimDispatchCompensationProcedure,
@@ -870,6 +880,7 @@ type msgClient struct {
 	settleTask                      *connect.Client[v1.MsgSettleTask, v1.MsgSettleTaskResponse]
 	sweepDeadline                   *connect.Client[v1.MsgSweepDeadline, v1.MsgSweepDeadlineResponse]
 	recordDispatch                  *connect.Client[v1.MsgRecordDispatch, v1.MsgRecordDispatchResponse]
+	recordOwnDispatch               *connect.Client[v1.MsgRecordOwnDispatch, v1.MsgRecordOwnDispatchResponse]
 	claimDispatchCompensation       *connect.Client[v1.MsgClaimDispatchCompensation, v1.MsgClaimDispatchCompensationResponse]
 	rebutDispatchCompensation       *connect.Client[v1.MsgRebutDispatchCompensation, v1.MsgRebutDispatchCompensationResponse]
 	challengeDispatchOmission       *connect.Client[v1.MsgChallengeDispatchOmission, v1.MsgChallengeDispatchOmissionResponse]
@@ -1127,6 +1138,11 @@ func (c *msgClient) RecordDispatch(ctx context.Context, req *connect.Request[v1.
 	return c.recordDispatch.CallUnary(ctx, req)
 }
 
+// RecordOwnDispatch calls task.v1.Msg.RecordOwnDispatch.
+func (c *msgClient) RecordOwnDispatch(ctx context.Context, req *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error) {
+	return c.recordOwnDispatch.CallUnary(ctx, req)
+}
+
 // ClaimDispatchCompensation calls task.v1.Msg.ClaimDispatchCompensation.
 func (c *msgClient) ClaimDispatchCompensation(ctx context.Context, req *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error) {
 	return c.claimDispatchCompensation.CallUnary(ctx, req)
@@ -1357,6 +1373,8 @@ type MsgHandler interface {
 	SweepDeadline(context.Context, *connect.Request[v1.MsgSweepDeadline]) (*connect.Response[v1.MsgSweepDeadlineResponse], error)
 	// RecordDispatch executes the RecordDispatch operation.
 	RecordDispatch(context.Context, *connect.Request[v1.MsgRecordDispatch]) (*connect.Response[v1.MsgRecordDispatchResponse], error)
+	// RecordOwnDispatch records an accepted order through its Worker.
+	RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error)
 	// ClaimDispatchCompensation executes the ClaimDispatchCompensation operation.
 	ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error)
 	// RebutDispatchCompensation executes the RebutDispatchCompensation operation.
@@ -1692,6 +1710,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("RecordDispatch")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgRecordOwnDispatchHandler := connect.NewUnaryHandler(
+		MsgRecordOwnDispatchProcedure,
+		svc.RecordOwnDispatch,
+		connect.WithSchema(msgMethods.ByName("RecordOwnDispatch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	msgClaimDispatchCompensationHandler := connect.NewUnaryHandler(
 		MsgClaimDispatchCompensationProcedure,
 		svc.ClaimDispatchCompensation,
@@ -1936,6 +1960,8 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgSweepDeadlineHandler.ServeHTTP(w, r)
 		case MsgRecordDispatchProcedure:
 			msgRecordDispatchHandler.ServeHTTP(w, r)
+		case MsgRecordOwnDispatchProcedure:
+			msgRecordOwnDispatchHandler.ServeHTTP(w, r)
 		case MsgClaimDispatchCompensationProcedure:
 			msgClaimDispatchCompensationHandler.ServeHTTP(w, r)
 		case MsgRebutDispatchCompensationProcedure:
@@ -2177,6 +2203,10 @@ func (UnimplementedMsgHandler) SweepDeadline(context.Context, *connect.Request[v
 
 func (UnimplementedMsgHandler) RecordDispatch(context.Context, *connect.Request[v1.MsgRecordDispatch]) (*connect.Response[v1.MsgRecordDispatchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.RecordDispatch is not implemented"))
+}
+
+func (UnimplementedMsgHandler) RecordOwnDispatch(context.Context, *connect.Request[v1.MsgRecordOwnDispatch]) (*connect.Response[v1.MsgRecordOwnDispatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.RecordOwnDispatch is not implemented"))
 }
 
 func (UnimplementedMsgHandler) ClaimDispatchCompensation(context.Context, *connect.Request[v1.MsgClaimDispatchCompensation]) (*connect.Response[v1.MsgClaimDispatchCompensationResponse], error) {

@@ -105,15 +105,15 @@ func (c *offerChain) QueryProfile(ctx context.Context, model string, version uin
 	return chaincli.ProfileState{ModelID: model, ProfileVersion: version, ResourceTier: 2}, c.read(ctx, "profile", answerPass)
 }
 
-func (c *offerChain) QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error) {
+func (c *offerChain) QueryServiceBond(ctx context.Context, operator string) (chaincli.ServiceBond, error) {
 	if err := c.read(ctx, "bond", c.bond); err != nil {
-		return nil, err
+		return chaincli.ServiceBond{}, err
 	}
 	bond := uint64(5000)
 	if c.bond == answerRefuse {
 		bond = 1
 	}
-	return &hubv1.ServiceBondState{OperatorAddress: operator, ActiveBond: bond}, nil
+	return chaincli.ServiceBond{State: &hubv1.ServiceBondState{OperatorAddress: operator, ActiveBond: bond}}, nil
 }
 
 func (c *offerChain) QueryWorkerQuota(ctx context.Context, _ string) (chaincli.WorkerQuota, error) {

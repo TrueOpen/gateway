@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -80,21 +81,68 @@ func (c *client) QueryDailySupport(ctx context.Context, operator string, epoch u
 	return row, nil
 }
 
+// ServiceBond is an operator's service bond as the chain answers it.
+type ServiceBond struct {
+	State *hubv1.ServiceBondState
+	// Admission is what the chain counts for the operator when it admits a dispatch record; nil
+	// on a chain that does not report it.
+	Admission *BondAdmission
+}
+
+// BondAdmission is hub.v1 ServiceBondAdmissionV1: the amounts the chain compares at admission, at
+// the height of the read.
+type BondAdmission struct {
+	// Effective is compared with the floor and with the order value multiple.
+	Effective uint64
+	// Available is what is left of it for the liability of another task.
+	Available uint64
+	// Floors are the floors that apply to this operator; a tier without an entry has none.
+	Floors WorkerBondFloors
+}
+
 // QueryServiceBond reads an operator's service bond (hub.v1.Query/ServiceBond); ErrNotFound when
 // the chain holds none.
-func (c *client) QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error) {
+func (c *client) QueryServiceBond(ctx context.Context, operator string) (ServiceBond, error) {
 	resp, err := c.hubQuery.ServiceBond(ctx, connect.NewRequest(&hubv1.QueryServiceBondRequest{OperatorAddress: operator}))
 	if err != nil {
-		return nil, applicationQueryError("service bond", err)
+		return ServiceBond{}, applicationQueryError("service bond", err)
 	}
 	bond := resp.Msg.GetBond()
 	if bond == nil || bond.GetOperatorAddress() == "" {
-		return nil, ErrNotFound
+		return ServiceBond{}, ErrNotFound
 	}
 	if bond.GetOperatorAddress() != operator {
-		return nil, fmt.Errorf("query service bond: response key does not match request")
+		return ServiceBond{}, fmt.Errorf("query service bond: response key does not match request")
 	}
-	return bond, nil
+	admission, err := bondAdmission(resp.Msg.GetAdmission())
+	if err != nil {
+		return ServiceBond{}, fmt.Errorf("query service bond: %w", err)
+	}
+	return ServiceBond{State: bond, Admission: admission}, nil
+}
+
+// bondAdmission reads the admission view; nil when the chain sent none. An amount that is not a
+// u64 is an error: the view is used as it is or not at all.
+func bondAdmission(view *hubv1.ServiceBondAdmissionV1) (*BondAdmission, error) {
+	if view == nil {
+		return nil, nil
+	}
+	out := &BondAdmission{Floors: WorkerBondFloors{}}
+	var err error
+	if out.Effective, err = strconv.ParseUint(view.GetEffectiveBond().GetAtomicUnits(), 10, 64); err != nil {
+		return nil, fmt.Errorf("admission effective_bond: %w", err)
+	}
+	if out.Available, err = strconv.ParseUint(view.GetAvailableBond().GetAtomicUnits(), 10, 64); err != nil {
+		return nil, fmt.Errorf("admission available_bond: %w", err)
+	}
+	for _, row := range view.GetBondFloorByTier() {
+		floor, err := strconv.ParseUint(row.GetMinBond().GetAtomicUnits(), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("admission bond_floor_by_tier: %w", err)
+		}
+		out.Floors[row.GetResourceTier()] = floor
+	}
+	return out, nil
 }
 
 // BuildBatchConfirmModelSupportTx signs a MsgBatchConfirmModelSupport whose submitter_address is
@@ -118,8 +166,8 @@ func (c *stubClient) QueryDailySupport(context.Context, string, uint64) (*hubv1.
 	return nil, ErrNotSupportedOnChain
 }
 
-func (c *stubClient) QueryServiceBond(context.Context, string) (*hubv1.ServiceBondState, error) {
-	return nil, ErrNotSupportedOnChain
+func (c *stubClient) QueryServiceBond(context.Context, string) (ServiceBond, error) {
+	return ServiceBond{}, ErrNotSupportedOnChain
 }
 
 // ModelSupportQuerier reads whether an operator declared support for a model.

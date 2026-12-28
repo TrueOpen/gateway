@@ -14,6 +14,7 @@ import (
 // bondRow is a Worker's bond row as the chain stores it.
 type bondRow struct {
 	active, effective, effectiveEpoch uint64
+	admission                         *chaincli.BondAdmission
 }
 
 // bonded is the row of a Worker that bonded amount once and never topped up: registration leaves
@@ -50,17 +51,17 @@ func (c *floorChain) QueryProfile(_ context.Context, modelID string, version uin
 	return chaincli.ProfileState{ModelID: modelID, ProfileVersion: version, ResourceTier: c.tier}, c.tierErr
 }
 
-func (c *floorChain) QueryServiceBond(_ context.Context, operator string) (*hubv1.ServiceBondState, error) {
+func (c *floorChain) QueryServiceBond(_ context.Context, operator string) (chaincli.ServiceBond, error) {
 	c.bondReads++
 	if c.bondErr != nil {
-		return nil, c.bondErr
+		return chaincli.ServiceBond{}, c.bondErr
 	}
 	bond, ok := c.bonds[operator]
 	if !ok {
-		return nil, chaincli.ErrNotFound
+		return chaincli.ServiceBond{}, chaincli.ErrNotFound
 	}
-	return &hubv1.ServiceBondState{OperatorAddress: operator, ActiveBond: bond.active,
-		EffectiveActiveBond: bond.effective, EffectiveBondEpoch: bond.effectiveEpoch}, nil
+	return chaincli.ServiceBond{State: &hubv1.ServiceBondState{OperatorAddress: operator, ActiveBond: bond.active,
+		EffectiveActiveBond: bond.effective, EffectiveBondEpoch: bond.effectiveEpoch}, Admission: bond.admission}, nil
 }
 
 func (c *floorChain) QueryWorkerQuota(context.Context, string) (chaincli.WorkerQuota, error) {
@@ -290,4 +291,60 @@ func TestWorkerBondFloorWiring(t *testing.T) {
 	if _, _, off := workerQuota(orderDispatchDeps{Config: config.DispatchConfig{}, HubChain: chain}, &orderDispatch{}); off != nil {
 		t.Fatal("worker_quota_refresh_ms 0 must switch the bond floor check off too")
 	}
+}
+
+// A chain that reports what it counts at admission is followed as it is: the effective bond, which
+// may hold funds the row does not show, and the floors that apply to the operator. Neither the row's
+// amounts nor the epoch take part.
+func TestWorkerBondFloorFollowsTheReportedAdmission(t *testing.T) {
+	reported := func(row bondRow, effective uint64, floors chaincli.WorkerBondFloors) bondRow {
+		row.admission = &chaincli.BondAdmission{Effective: effective, Available: effective, Floors: floors}
+		return row
+	}
+	current := chaincli.WorkerBondFloors{2: 1200}
+	chain := &floorChain{floors: current, tier: 2, epochLength: 100, bonds: map[string]bondRow{
+		"own":          reported(bonded(1200), 1200, current),
+		"funds":        reported(bonded(1000), 1200, current),
+		"funds-short":  reported(bonded(1000), 1199, current),
+		"joined-lower": reported(bonded(1000), 1000, chaincli.WorkerBondFloors{2: 1000}),
+		"no-floor":     reported(bonded(1), 1, chaincli.WorkerBondFloors{}),
+		"not-in-force": reported(bondRow{active: 5000, effective: 1000, effectiveEpoch: 9}, 1300, current),
+		"row-above":    reported(bonded(5000), 1100, current),
+		"unreported":   bonded(1000),
+	}}
+	clock, head := &floorClock{t: time.Unix(1000, 0)}, &floorHead{height: 250}
+	f := newWorkerBondFloor(chain, chain, time.Second, clock.now, head.head)
+	f.multiples = fixedMultiple(400)
+	ctx := context.Background()
+	for operator, want := range map[string]struct {
+		below, belowMultiple bool // the multiple asks for 1200: 400 x an order value of 3
+		bond, floor          uint64
+	}{
+		"own":          {bond: 1200, floor: 1200},
+		"funds":        {bond: 1200, floor: 1200},
+		"funds-short":  {below: true, belowMultiple: true, bond: 1199, floor: 1200},
+		"joined-lower": {belowMultiple: true, bond: 1000, floor: 1000},
+		"no-floor":     {belowMultiple: true, bond: 1, floor: 0},
+		"not-in-force": {bond: 1300, floor: 1200},
+		"row-above":    {below: true, belowMultiple: true, bond: 1100, floor: 1200},
+		"unreported":   {below: true, belowMultiple: true, bond: 1000, floor: 1200},
+	} {
+		below, known, bond, floor := f.BelowFloor(ctx, operator, []byte{0xaa}, 1)
+		if !known || below != want.below || bond != want.bond || floor != want.floor {
+			t.Errorf("%s: below %v known %v bond %d floor %d, want %+v", operator, below, known, bond, floor, want)
+		}
+		below, known, bond, required := f.BelowMultiple(ctx, operator, 3)
+		if !known || below != want.belowMultiple || bond != want.bond || required != 1200 {
+			t.Errorf("%s: multiple: below %v known %v bond %d required %d, want %+v", operator, below, known, bond, required, want)
+		}
+	}
+	if chain.epochReads != 0 {
+		t.Errorf("epoch length reads = %d, want none", chain.epochReads)
+	}
+}
+
+type fixedMultiple uint32
+
+func (m fixedMultiple) QueryWorkerBondOrderValueMultiple(context.Context) (uint32, error) {
+	return uint32(m), nil
 }

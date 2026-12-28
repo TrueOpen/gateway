@@ -101,17 +101,17 @@ func (c *fakeChain) QueryCurrentServiceKey(_ context.Context, participantType, o
 	return key, nil
 }
 
-func (c *fakeChain) QueryServiceBond(_ context.Context, operator string) (*hubv1.ServiceBondState, error) {
+func (c *fakeChain) QueryServiceBond(_ context.Context, operator string) (chaincli.ServiceBond, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.bondErr != nil {
-		return nil, c.bondErr
+		return chaincli.ServiceBond{}, c.bondErr
 	}
 	bond, ok := c.bonds[operator]
 	if !ok {
-		return nil, chaincli.ErrNotFound
+		return chaincli.ServiceBond{}, chaincli.ErrNotFound
 	}
-	return bond, nil
+	return chaincli.ServiceBond{State: bond}, nil
 }
 
 func (c *fakeChain) QueryDailySupport(_ context.Context, operator string, epoch uint64) (*hubv1.DailySupportState, error) {

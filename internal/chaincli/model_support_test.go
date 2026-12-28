@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -12,6 +13,7 @@ import (
 
 	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/gen/trueopen/hub/v1/hubv1connect"
+	sharedv1 "github.com/TrueOpen/nexus/gen/trueopen/shared/v1"
 )
 
 const supportTestOperator = "trueopen15x328f9956n632d24wk2mt40kzcm9va5vw5e0a"
@@ -142,7 +144,7 @@ func TestQueryServiceBond(t *testing.T) {
 	bond := &hubv1.ServiceBondState{OperatorAddress: supportTestOperator, Status: hubv1.ServiceBondStatus_SERVICE_BOND_STATUS_JAILED, JailCount: 1}
 	q := &supportHubQuery{bond: &hubv1.QueryServiceBondResponse{Bond: bond}}
 	got, err := supportTestClient(q).QueryServiceBond(context.Background(), supportTestOperator)
-	if err != nil || !proto.Equal(got, bond) || q.gotBond.GetOperatorAddress() != supportTestOperator {
+	if err != nil || !proto.Equal(got.State, bond) || got.Admission != nil || q.gotBond.GetOperatorAddress() != supportTestOperator {
 		t.Fatalf("bond = %v, %v", got, err)
 	}
 	empty := &supportHubQuery{bond: &hubv1.QueryServiceBondResponse{Bond: &hubv1.ServiceBondState{}}}
@@ -181,6 +183,30 @@ func TestBuildBatchConfirmModelSupportTx(t *testing.T) {
 		edit(bad)
 		if _, err := BuildBatchConfirmModelSupportTx(s, TxParams{ChainID: "trueopen-localnet-1"}, bad); err == nil {
 			t.Errorf("%s: built", name)
+		}
+	}
+}
+
+// The admission view is passed on as the chain reports it, and an amount that cannot be read fails
+// the read: the row alone could tell another amount.
+func TestQueryServiceBondAdmission(t *testing.T) {
+	amount := func(units string) *sharedv1.Amount { return &sharedv1.Amount{AtomicUnits: units} }
+	view := func(effective, available, floor string) *hubv1.ServiceBondAdmissionV1 {
+		return &hubv1.ServiceBondAdmissionV1{EffectiveBond: amount(effective), AvailableBond: amount(available),
+			BondFloorByTier: []*hubv1.WorkerBondFloorV1{{ResourceTier: 2, MinBond: amount(floor)}}}
+	}
+	read := func(view *hubv1.ServiceBondAdmissionV1) (ServiceBond, error) {
+		q := &supportHubQuery{bond: &hubv1.QueryServiceBondResponse{Bond: &hubv1.ServiceBondState{OperatorAddress: supportTestOperator, ActiveBond: 7}, Admission: view}}
+		return supportTestClient(q).QueryServiceBond(context.Background(), supportTestOperator)
+	}
+	got, err := read(view("18446744073709551615", "0", "12"))
+	want := &BondAdmission{Effective: ^uint64(0), Available: 0, Floors: WorkerBondFloors{2: 12}}
+	if err != nil || got.State.GetActiveBond() != 7 || !reflect.DeepEqual(got.Admission, want) {
+		t.Fatalf("bond = %+v, %v, want admission %+v", got, err, want)
+	}
+	for _, bad := range []*hubv1.ServiceBondAdmissionV1{{}, view("", "1", "1"), view("1", "-1", "1"), view("1", "1", "18446744073709551616")} {
+		if got, err := read(bad); err == nil || got.Admission != nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("view %v: %+v, %v, want an error", bad, got, err)
 		}
 	}
 }

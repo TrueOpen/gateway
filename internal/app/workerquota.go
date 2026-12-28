@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/dispatcher"
 	"github.com/TrueOpen/nexus/internal/preread"
@@ -100,7 +99,7 @@ const bondFloorParamsRefresh = 30 * time.Second
 // bondFloorChain is what the bond floor check reads from the chain.
 type bondFloorChain interface {
 	QueryProfile(ctx context.Context, modelID string, profileVersion uint32) (chaincli.ProfileState, error)
-	QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error)
+	QueryServiceBond(ctx context.Context, operator string) (chaincli.ServiceBond, error)
 	QueryEpochLengthBlocks(ctx context.Context) (uint64, error)
 }
 
@@ -119,7 +118,9 @@ func (od *orderDispatch) chainHead() uint64 {
 // also read again once the chain height the order path has seen moves on, so a slash, a jail or a
 // parameter change lands in the next check after its block. The rule is the chain's: the dispatch
 // record is refused when the effective active bond in the current epoch is below the floor of the
-// Profile's tier (or below the multiple times the order's value). That bond is active_bond from
+// Profile's tier (or below the multiple times the order's value). The chain reports that bond, and
+// the floors that apply to the operator, with the bond row (hub ServiceBondAdmissionV1), and they
+// are used as reported. For a chain that does not report them the bond is active_bond from
 // effective_bond_epoch on and min(effective_active_bond, active_bond) before it
 // (hub NormalizeEffectiveActiveBond); a Worker that never topped up has zero in both fields. The
 // current epoch is the height the order path has seen last divided by the epoch length; while it
@@ -166,7 +167,9 @@ func (f *workerBondFloor) stamp() readStamp { return readStamp{at: f.now(), heig
 // cachedBond is a Worker's bond row as the chain stores it.
 type cachedBond struct {
 	active, effective, effectiveEpoch uint64
-	at                                readStamp
+	// admission is what the chain counts at admission; nil when it does not report it.
+	admission *chaincli.BondAdmission
+	at        readStamp
 }
 
 func newWorkerBondFloor(chain bondFloorChain, params chaincli.WorkerBondFloorReader, refresh time.Duration, now func() time.Time, head func() uint64) *workerBondFloor {
@@ -190,10 +193,14 @@ func (f *workerBondFloor) BelowFloor(ctx context.Context, operator string, model
 	if floor == 0 {
 		return false, true, 0, 0
 	}
-	bond, ok = f.bondInForce(ctx, operator)
+	row, ok := f.readBond(ctx, operator)
 	if !ok {
 		return false, false, 0, floor
 	}
+	if row.admission != nil {
+		floor = row.admission.Floors[tier] // the operator's own, never above the current one
+	}
+	bond = f.bondInForce(ctx, row)
 	return bond < floor, true, bond, floor
 }
 
@@ -215,10 +222,11 @@ func (f *workerBondFloor) BelowMultiple(ctx context.Context, operator string, or
 	if hi != 0 {
 		required = ^uint64(0)
 	}
-	bond, ok = f.bondInForce(ctx, operator)
+	row, ok := f.readBond(ctx, operator)
 	if !ok {
 		return false, false, 0, required
 	}
+	bond = f.bondInForce(ctx, row)
 	return hi != 0 || bond < required, true, bond, required
 }
 
@@ -251,17 +259,17 @@ func (f *workerBondFloor) readMultiple(ctx context.Context) (uint32, bool) {
 	return fresh, true
 }
 
-// bondInForce is the Worker's effective active bond in the current epoch, as the chain's
+// bondInForce is the bond the chain counts for the Worker at admission: the reported one or, when
+// the chain reports none, the row's effective active bond in the current epoch, as the chain's
 // NormalizeEffectiveActiveBond leaves it: active_bond from effective_bond_epoch on,
 // min(effective_active_bond, active_bond) before it. Without the current epoch the lower amount is
 // taken: the chain's figure is never below it, and the record is made at a later height whose
 // figure can only be higher (a top-up comes into force, nothing goes out of force).
-func (f *workerBondFloor) bondInForce(ctx context.Context, operator string) (uint64, bool) {
-	row, ok := f.readBond(ctx, operator)
-	if !ok {
-		return 0, false
+func (f *workerBondFloor) bondInForce(ctx context.Context, row cachedBond) uint64 {
+	if row.admission != nil {
+		return row.admission.Effective
 	}
-	return effectiveActiveBond(row, func() (uint64, bool) { return f.readEpoch(ctx) }), true
+	return effectiveActiveBond(row, func() (uint64, bool) { return f.readEpoch(ctx) })
 }
 
 // effectiveActiveBond is hub NormalizeEffectiveActiveBond of row at the epoch epoch reads; the epoch
@@ -356,22 +364,23 @@ func (f *workerBondFloor) readBond(ctx context.Context, operator string) (cached
 	if ok && cached.at.fresh(stamp.at, stamp.height, f.refresh) {
 		return cached, true
 	}
-	read, taken := preread.Take[stamped[*hubv1.ServiceBondState]](ctx, prereadBond+operator)
+	read, taken := preread.Take[stamped[chaincli.ServiceBond]](ctx, prereadBond+operator)
 	if !taken {
 		read.Value.stamp = stamp
 		read.Value.value, read.Err = f.chain.QueryServiceBond(ctx, operator)
 	}
-	state, stamp := read.Value.value, read.Value.stamp
+	answer, stamp := read.Value.value, read.Value.stamp
 	switch {
 	case errors.Is(read.Err, chaincli.ErrNotFound):
-		state = &hubv1.ServiceBondState{} // no bond row: a bond of zero
+		answer = chaincli.ServiceBond{} // no bond row: a bond of zero
 	case read.Err != nil:
 		return cached, ok // keep an older answer rather than none
 	}
 	if ok && cached.at.at.After(stamp.at) {
 		return cached, true // another order's read was started after this one
 	}
-	fresh := cachedBond{active: state.GetActiveBond(), effective: state.GetEffectiveActiveBond(), effectiveEpoch: state.GetEffectiveBondEpoch(), at: stamp}
+	fresh := cachedBond{active: answer.State.GetActiveBond(), effective: answer.State.GetEffectiveActiveBond(),
+		effectiveEpoch: answer.State.GetEffectiveBondEpoch(), admission: answer.Admission, at: stamp}
 	f.mu.Lock()
 	f.bonds[operator] = fresh
 	f.mu.Unlock()
@@ -419,7 +428,7 @@ func (f *workerBondFloor) preread(g *preread.Group, r dispatcher.OfferReads) {
 	}
 	needsBond := checksFloor && haveTier && floors[tier] > 0 || f.multiples != nil && multiple > 0
 	if needsBond && !(haveBond && bond.at.fresh(stamp.at, stamp.height, f.refresh)) {
-		startStamped(g, prereadBond+r.Operator, stamp, func(ctx context.Context) (*hubv1.ServiceBondState, error) {
+		startStamped(g, prereadBond+r.Operator, stamp, func(ctx context.Context) (chaincli.ServiceBond, error) {
 			return f.chain.QueryServiceBond(ctx, r.Operator)
 		})
 	}

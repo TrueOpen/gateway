@@ -65,7 +65,7 @@ type Chain interface {
 	QuerySupportParams(ctx context.Context) (chaincli.SupportParams, error)
 	QueryCortexNode(ctx context.Context, operator string) (chaincli.CortexNodeState, error)
 	QueryCurrentServiceKey(ctx context.Context, participantType, operator string) (chaincli.ServiceKeyState, error)
-	QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error)
+	QueryServiceBond(ctx context.Context, operator string) (chaincli.ServiceBond, error)
 	QueryDailySupport(ctx context.Context, operator string, epoch uint64) (*hubv1.DailySupportState, error)
 	QueryTx(ctx context.Context, txHash []byte) (chaincli.TxResult, error)
 }
@@ -308,13 +308,14 @@ func (r *Relay) check(ctx context.Context, v view, epoch uint64, c Confirmation)
 	if !signer.VerifyDigestSig(publicKey, digest[:], c.Signature) {
 		return [32]byte{}, fmt.Errorf("%w: not signed by the current service key of %s", ErrInvalidSignature, c.Operator)
 	}
-	bond, err := r.chain.QueryServiceBond(ctx, c.Operator)
+	read, err := r.chain.QueryServiceBond(ctx, c.Operator)
 	switch {
 	case errors.Is(err, chaincli.ErrNotFound):
 		return [32]byte{}, fmt.Errorf("%w: %s has no service bond", ErrStale, c.Operator)
 	case err != nil:
 		return [32]byte{}, fmt.Errorf("%w: service bond: %v", ErrUnavailable, err)
 	}
+	bond := read.State
 	switch bond.GetStatus() {
 	case hubv1.ServiceBondStatus_SERVICE_BOND_STATUS_UNBONDING, hubv1.ServiceBondStatus_SERVICE_BOND_STATUS_EXITED,
 		hubv1.ServiceBondStatus_SERVICE_BOND_STATUS_TOMBSTONED, hubv1.ServiceBondStatus_SERVICE_BOND_STATUS_UNSPECIFIED:

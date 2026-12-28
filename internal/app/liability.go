@@ -29,7 +29,7 @@ const (
 
 // liabilityChain is what workerLiability reads from the Hub chain.
 type liabilityChain interface {
-	QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error)
+	QueryServiceBond(ctx context.Context, operator string) (chaincli.ServiceBond, error)
 	QueryCortexNode(ctx context.Context, operator string) (chaincli.CortexNodeState, error)
 	QueryEpochLengthBlocks(ctx context.Context) (uint64, error)
 }
@@ -44,7 +44,9 @@ type currentPoolRuleReader interface {
 // ceil(order_value * task_liability_order_coverage_bps / 10000)) (or, if their live effective
 // bond dropped to 0 mid-epoch, active_task_liability_count < unstaked_inflight_cap, matching the
 // chain's bondCoversDuty rule); unbonded Workers must have active_task_liability_count <
-// unstaked_inflight_cap. Any unreadable chain state fails open.
+// unstaked_inflight_cap. The effective and the available bond are the ones the chain reports for
+// admission (hub ServiceBondAdmissionV1); for a chain that does not report them they are worked out
+// from the bond row. Any unreadable chain state fails open.
 type workerLiability struct {
 	chain  liabilityChain
 	params chaincli.LiabilityParamsReader
@@ -65,6 +67,8 @@ type workerLiability struct {
 
 type cachedLiabilityBond struct {
 	active, effective, effectiveEpoch, reserved uint64
+	// admission is what the chain counts at admission; nil when it does not report it.
+	admission *chaincli.BondAdmission
 }
 
 func newWorkerLiability(chain liabilityChain, params chaincli.LiabilityParamsReader, now func() time.Time, head func() uint64) *workerLiability {
@@ -122,26 +126,38 @@ func (l *workerLiability) CanTakeOrder(ctx context.Context, operator string, sta
 	if !ok {
 		return true
 	}
-	bond := row.active
-	if row.effectiveEpoch != 0 && row.effective != row.active {
-		epoch, ok := l.readEpoch(ctx)
-		if !ok {
-			return true
-		}
-		if epoch < row.effectiveEpoch {
-			bond = row.effective
-		}
+	bond, available, ok := l.bondForAdmission(ctx, row)
+	if !ok {
+		return true
 	}
 	// If a snapshot-staked Worker's live effective bond dropped to 0 mid-epoch, the chain checks
 	// the unbonded in-flight duty cap rather than comparing 0 against required_task_liability.
 	if bond == 0 {
 		return l.underUnstakedCap(ctx, operator, lp.UnstakedInflightCap)
 	}
-	var available uint64
-	if bond > row.reserved {
-		available = bond - row.reserved
-	}
 	return available >= required
+}
+
+// bondForAdmission is the effective bond of row and what is left of it for another task; not ok
+// while the epoch it depends on is not known.
+func (l *workerLiability) bondForAdmission(ctx context.Context, row cachedLiabilityBond) (effective, available uint64, ok bool) {
+	if row.admission != nil {
+		return row.admission.Effective, row.admission.Available, true
+	}
+	effective = row.active
+	if row.effectiveEpoch != 0 && row.effective != row.active {
+		epoch, ok := l.readEpoch(ctx)
+		if !ok {
+			return 0, 0, false
+		}
+		if epoch < row.effectiveEpoch {
+			effective = row.effective
+		}
+	}
+	if effective > row.reserved {
+		available = effective - row.reserved
+	}
+	return effective, available, true
 }
 
 func (l *workerLiability) underUnstakedCap(ctx context.Context, operator string, cap uint32) bool {
@@ -248,7 +264,7 @@ func (l *workerLiability) readBond(ctx context.Context, operator string) (cached
 	}
 	l.mu.Unlock()
 
-	state, err := l.chain.QueryServiceBond(ctx, operator)
+	answer, err := l.chain.QueryServiceBond(ctx, operator)
 	if err != nil {
 		if errors.Is(err, chaincli.ErrNotFound) {
 			row := cachedLiabilityBond{}
@@ -262,10 +278,11 @@ func (l *workerLiability) readBond(ctx context.Context, operator string) (cached
 		return cachedLiabilityBond{}, false
 	}
 	row := cachedLiabilityBond{
-		active:         state.GetActiveBond(),
-		effective:      state.GetEffectiveActiveBond(),
-		effectiveEpoch: state.GetEffectiveBondEpoch(),
-		reserved:       state.GetReservedLiability(),
+		active:         answer.State.GetActiveBond(),
+		effective:      answer.State.GetEffectiveActiveBond(),
+		effectiveEpoch: answer.State.GetEffectiveBondEpoch(),
+		reserved:       answer.State.GetReservedLiability(),
+		admission:      answer.Admission,
 	}
 	if height != 0 {
 		l.mu.Lock()

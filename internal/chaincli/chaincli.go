@@ -142,7 +142,7 @@ type Client interface {
 	// ErrNotFound when there is none.
 	QueryDailySupport(ctx context.Context, operator string, epoch uint64) (*hubv1.DailySupportState, error)
 	// QueryServiceBond reads an operator's service bond; ErrNotFound when there is none.
-	QueryServiceBond(ctx context.Context, operator string) (*hubv1.ServiceBondState, error)
+	QueryServiceBond(ctx context.Context, operator string) (ServiceBond, error)
 
 	// --- Phase 1 dispatch queries (dispatch_query.go, pool_query.go) ---
 	// QueryDispatchRecordByOrder reads the dispatch record admitted for (session_id, order_sequence).
