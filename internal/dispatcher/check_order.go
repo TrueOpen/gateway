@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
@@ -35,6 +36,20 @@ func (d *Dispatcher) draw(ctx context.Context, o *taskv1.TaskOrderV3, sequence u
 	if !d.isCheckOrder(o) {
 		return d.cfg.Drawer.Draw(ctx, session, sequence, esh, profile, maxAttempts)
 	}
+	return d.drawCheck(ctx, o, sequence, profile, maxAttempts)
+}
+
+// drawCheck draws among the Workers that wait for their check. A panic fails this order for good:
+// it would otherwise end the process, and again after each restart, since the order is on disk.
+func (d *Dispatcher) drawCheck(ctx context.Context, o *taskv1.TaskOrderV3, sequence uint64, profile dispatchdraw.Profile, maxAttempts uint32) (draw *dispatchdraw.Draw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			d.log.Error("the draw of a check order panicked; other orders go on",
+				"session_id", hex.EncodeToString(o.GetSessionId()), "order_sequence", sequence, "panic", p, "stack", string(debug.Stack()))
+			draw, err = nil, fmt.Errorf("%w: the draw of the check order panicked: %v", dispatchdraw.ErrNoCapacity, p)
+		}
+	}()
+	session, esh := [32]byte(o.GetSessionId()), o.GetEarliestSubmitHeight()
 	drawer, ok := d.cfg.Drawer.(checkDrawer)
 	if !ok {
 		return nil, errors.New("the drawer draws no check orders")
