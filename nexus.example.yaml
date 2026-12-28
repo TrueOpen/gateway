@@ -225,6 +225,9 @@ dispatch:
   # worker_bond_floor_by_tier, read every 30 s). 0 turns the checks off; a chain without Worker
   # quotas or floors changes nothing. The figures in use are published under worker_quota in
   # /v1/dispatch/stats; skips are counted as worker_paused, worker_quota and worker_bond_floor.
+  # While the chain cannot be read the last figures are used for up to 10 blocks (in time, 10 of
+  # chain.tx_confirm.block_interval); then the Worker gets no ticket until it can be read again
+  # (worker_quota_unknown, worker_bond_unknown).
   worker_quota_refresh_ms: 2000
   # What every Worker of the network is expected to serve. A signed reject of an order whose
   # max_output_tokens or input_size_bytes is above the bound is left out of the Worker's reject

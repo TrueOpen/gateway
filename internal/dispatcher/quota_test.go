@@ -112,6 +112,25 @@ func TestMemberWithoutQuotaIsSkippedAndTheNextHoldsTheValue(t *testing.T) {
 	}
 }
 
+// A member whose last figure is too old is skipped like one that cannot take the order.
+func TestMemberWithAnExpiredFigureIsSkippedUnsent(t *testing.T) {
+	e, src := quotaEnv(t)
+	head := uint64(100)
+	e.d.cfg.Quota = workerquota.New(src, workerquota.Options{Refresh: time.Hour, Now: e.clock.Now, Head: func() uint64 { return head }})
+	src.facts[op7] = enforcedQuota(5000)
+	e.d.cfg.Quota.Admit(context.Background(), op7, "earlier", 1, time.Minute)
+	src.err = errors.New("endpoint unavailable")
+	head += workerquota.MaxAgeBlocks + 1
+	s := e.session(0xaa, 0)
+	e.dispatch(e.order(s, 0, 1)) // drawn op7, op1, op3; no figure of op1 was ever read
+	if operator, _, _ := e.lastOffer(); operator != op1 {
+		t.Fatalf("offered to %s, want op1", operator)
+	}
+	if got := skips(e); !reflect.DeepEqual(got, map[string]uint64{opsmetrics.SkipWorkerQuotaUnknown: 1}) {
+		t.Fatalf("skips = %v, want one worker_quota_unknown", got)
+	}
+}
+
 // A reject returns the value to the Worker: its quota is not used up by orders it did not take.
 func TestRejectReturnsTheQuota(t *testing.T) {
 	e, src := quotaEnv(t)

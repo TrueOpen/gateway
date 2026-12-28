@@ -18,7 +18,7 @@ import (
 // Moving to a new wire release means re-running the tool, regenerating, and updating this value.
 func TestNodeMirrorDescriptorFingerprint(t *testing.T) {
 	got, summary := protofingerprint.Descriptor("hub/v1/", "shared/v1/", "task/v1/")
-	const want = "9a5035765613c4987145b632be29f93e55412e65ae7da2b8172b0a01cd6db083"
+	const want = "d890327be5e51c81a5d075a7c18827a73582c502bbe55d22b7e523ee06895c36"
 	if got != want {
 		t.Fatalf("Node mirror descriptor fingerprint = %s, want %s (messages=%d enums=%d methods=%d)", got, want, summary.Messages, summary.Enums, summary.Methods)
 	}
@@ -410,8 +410,8 @@ func TestNodeOperatorIdentityFieldContract(t *testing.T) {
 		{message: "task.v1.VerifierAssignmentState", number: 15, absent: true},
 		// The Session-frozen order lifetime, and the frozen body a session read returns with its version.
 		{message: "task.v1.DispatchParamsV1", number: 23, name: "max_order_lifetime_blocks", kind: protoreflect.Uint64Kind},
+		// How long an accept is good for, and the Worker's own record window after it.
 		{message: "task.v1.DispatchParamsV1", number: 24, name: "accept_expiry_blocks", kind: protoreflect.Uint64Kind},
-		{message: "task.v1.DispatchParamsV1", number: 26, absent: true},
 		{message: "task.v1.DispatchParamsV1", number: 31, name: "full_walk_height", kind: protoreflect.Uint64Kind},
 		{message: "task.v1.DispatchRecordV1", number: 23, name: "walk_rule", kind: protoreflect.Uint32Kind},
 		{message: "task.v1.QuerySessionResponse", number: 2, name: "params", kind: protoreflect.MessageKind},

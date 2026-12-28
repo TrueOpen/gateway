@@ -106,6 +106,9 @@ const (
 	// SkipWorkerQuota counts members whose remaining order quota of the period does not cover
 	// the order; their ticket times out unsent.
 	SkipWorkerQuota = "worker_quota"
+	// SkipWorkerQuotaUnknown counts members whose quota and pause state the chain no longer answers
+	// for and whose last figure is too old; their ticket times out unsent.
+	SkipWorkerQuotaUnknown = "worker_quota_unknown"
 	// SkipWorkerBondFloor counts members whose effective bond is below the chain's Worker bond
 	// floor of the order's Profile resource tier; their ticket times out unsent.
 	SkipWorkerBondFloor = "worker_bond_floor"

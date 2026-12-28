@@ -11,6 +11,7 @@ import (
 
 	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
+	"github.com/TrueOpen/nexus/internal/config"
 	"github.com/TrueOpen/nexus/internal/dispatcher"
 	"github.com/TrueOpen/nexus/internal/preread"
 	"github.com/TrueOpen/nexus/internal/servicekey"
@@ -31,16 +32,18 @@ func workerQuota(deps orderDispatchDeps, od *orderDispatch) (dispatcher.Quota, d
 		chain = deps.TaskChain
 	}
 	refresh := time.Duration(deps.Config.WorkerQuotaRefreshMs) * time.Millisecond
+	maxAge := maxWorkerFactsAge(deps.BlockInterval)
 	var floor dispatcher.BondFloor
 	if reader, ok := chain.(chaincli.WorkerBondFloorReader); ok {
 		od.bondRules = newWorkerBondFloor(chain, reader, refresh, time.Now, od.chainHead)
+		od.bondRules.maxAge = maxAge
 		floor = od.bondRules
 	}
 	reader, ok := chain.(chaincli.WorkerQuotaReader)
 	if !ok {
 		return nil, nil, floor
 	}
-	od.Quota = workerquota.New(quotaSource{reader}, workerquota.Options{Refresh: refresh})
+	od.Quota = workerquota.New(quotaSource{reader}, workerquota.Options{Refresh: refresh, MaxAge: maxAge, Head: od.chainHead})
 	return od.Quota, &profilePricing{chain: chain, ratios: map[string]uint32{}}, floor
 }
 
@@ -64,9 +67,17 @@ func workerBondMultiple(deps orderDispatchDeps, od *orderDispatch) dispatcher.Bo
 			refresh = bondFloorParamsRefresh
 		}
 		od.bondRules = newWorkerBondFloor(chain, nil, refresh, time.Now, od.chainHead)
+		od.bondRules.maxAge = maxWorkerFactsAge(deps.BlockInterval)
 	}
 	od.bondRules.multiples = reader
 	return od.bondRules
+}
+
+// maxWorkerFactsAge is workerquota.MaxAgeBlocks blocks in time. It bounds the age of a Worker's bond
+// and quota while no new chain height is seen either, as when the chain endpoint is down.
+func maxWorkerFactsAge(blockInterval time.Duration) time.Duration {
+	interval, _ := config.TxConfirmConfig{BlockInterval: blockInterval}.Effective()
+	return workerquota.MaxAgeBlocks * interval
 }
 
 // maxPrereads bounds the chain reads under way ahead of the checks, over all orders. One ticket
@@ -132,7 +143,10 @@ type workerBondFloor struct {
 	// multiples reads worker_bond_order_value_multiple; nil for a floor-only reader.
 	multiples chaincli.WorkerBondMultipleReader
 	refresh   time.Duration
-	now       func() time.Time
+	// maxAge is how long a bond row may be used in all, also while the chain cannot be read; 0 sets
+	// no limit in time. It is not used past workerquota.MaxAgeBlocks blocks either way.
+	maxAge time.Duration
+	now    func() time.Time
 	// head is the latest chain height seen, 0 before any; it is not a chain read.
 	head func() uint64
 
@@ -159,6 +173,18 @@ type readStamp struct {
 // same chain height. A height of 0 (none seen yet) only ages by ttl.
 func (s readStamp) fresh(now time.Time, height uint64, ttl time.Duration) bool {
 	return !s.at.IsZero() && now.Sub(s.at) < ttl && (height == 0 || s.height == height)
+}
+
+// within reports whether a read stamped s is no older than maxAge (0: any) and
+// workerquota.MaxAgeBlocks blocks at now and height.
+func (s readStamp) within(now time.Time, height uint64, maxAge time.Duration) bool {
+	return (maxAge <= 0 || now.Sub(s.at) <= maxAge) &&
+		(s.height == 0 || height <= s.height || height-s.height <= workerquota.MaxAgeBlocks)
+}
+
+// bondFresh reports whether a bond row stamped at is used without reading the chain again.
+func (f *workerBondFloor) bondFresh(at, now readStamp) bool {
+	return at.fresh(now.at, now.height, f.refresh) && at.within(now.at, now.height, f.maxAge)
 }
 
 func (f *workerBondFloor) stamp() readStamp { return readStamp{at: f.now(), height: f.head()} }
@@ -353,7 +379,7 @@ func (f *workerBondFloor) readBond(ctx context.Context, operator string) (cached
 	f.mu.Lock()
 	cached, ok := f.bonds[operator]
 	f.mu.Unlock()
-	if ok && cached.at.fresh(stamp.at, stamp.height, f.refresh) {
+	if ok && f.bondFresh(cached.at, stamp) {
 		return cached, true
 	}
 	read, taken := preread.Take[stamped[*hubv1.ServiceBondState]](ctx, prereadBond+operator)
@@ -366,7 +392,9 @@ func (f *workerBondFloor) readBond(ctx context.Context, operator string) (cached
 	case errors.Is(read.Err, chaincli.ErrNotFound):
 		state = &hubv1.ServiceBondState{} // no bond row: a bond of zero
 	case read.Err != nil:
-		return cached, ok // keep an older answer rather than none
+		// Keep an older answer rather than none, up to its age limit.
+		now := f.stamp()
+		return cached, ok && cached.at.within(now.at, now.height, f.maxAge)
 	}
 	if ok && cached.at.at.After(stamp.at) {
 		return cached, true // another order's read was started after this one
@@ -418,7 +446,7 @@ func (f *workerBondFloor) preread(g *preread.Group, r dispatcher.OfferReads) {
 		startStamped(g, prereadMultiple, stamp, f.multiples.QueryWorkerBondOrderValueMultiple)
 	}
 	needsBond := checksFloor && haveTier && floors[tier] > 0 || f.multiples != nil && multiple > 0
-	if needsBond && !(haveBond && bond.at.fresh(stamp.at, stamp.height, f.refresh)) {
+	if needsBond && !(haveBond && f.bondFresh(bond.at, stamp)) {
 		startStamped(g, prereadBond+r.Operator, stamp, func(ctx context.Context) (*hubv1.ServiceBondState, error) {
 			return f.chain.QueryServiceBond(ctx, r.Operator)
 		})

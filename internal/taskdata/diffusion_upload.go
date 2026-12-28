@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 
 	sharedv1 "github.com/TrueOpen/nexus/gen/trueopen/shared/v1"
@@ -607,6 +608,46 @@ func (s *Service) HoldsDiffusionOutput(ctx context.Context, sessionID, taskID st
 	}
 	return (meta.State == StateStored || meta.State == StateReady) &&
 		meta.Receipt != nil && IsDiffusionReceipt(*meta.Receipt), nil
+}
+
+// HoldsWholeOutput reports whether this Builder can still serve the complete OUTPUT of the task with
+// this content hash, of any task type: committed, not deleted, and its file on disk at the size it
+// was committed with. The hash was checked when the object was committed.
+func (s *Service) HoldsWholeOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error) {
+	if len(outputHash) != sha256.Size {
+		return false, nil
+	}
+	key, err := s.store.ResolveObject(ctx, sessionID, taskID, ObjectKindOutput)
+	if errors.Is(err, ErrNotFound) || (err == nil && key.ContentHash != OutputContentHash(hex.EncodeToString(outputHash))) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	meta, err := s.store.Metadata(ctx, key)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	blob, err := s.store.OpenStored(ctx, key)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	defer blob.Close()
+	file, ok := blob.(interface{ Stat() (os.FileInfo, error) })
+	if !ok {
+		return false, fmt.Errorf("%w: blob has no size", ErrStorage)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	return meta.SizeBytes != 0 && uint64(info.Size()) == meta.SizeBytes, nil
 }
 
 // DiscardUnacceptedDiffusionOutput removes a StateStored diffusion OUTPUT (and its confirmation

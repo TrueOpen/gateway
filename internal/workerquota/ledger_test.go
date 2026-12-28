@@ -263,3 +263,77 @@ func TestReadAheadDoesNotUndoALaterRead(t *testing.T) {
 type aheadSource struct{ facts Facts }
 
 func (s *aheadSource) WorkerQuota(context.Context, string) (Facts, error) { return s.facts, nil }
+
+// While the chain does not answer, the last figure is used up to its age limit, in blocks and in
+// time; then the Worker is refused, whatever the figure said, until the chain answers again.
+func TestLastFigureIsUsedUpToItsAgeLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step   func(c *clock, head *uint64)
+		within int
+	}{
+		"blocks": {func(_ *clock, head *uint64) { *head++ }, MaxAgeBlocks},
+		"time":   {func(c *clock, _ *uint64) { c.add(time.Second) }, 7},
+	} {
+		for _, facts := range []Facts{enforced(500), {Paused: true, PauseReasons: PauseUnbonding}, {}} {
+			c, head := newClock(), uint64(100)
+			src := &fakeSource{facts: map[string]Facts{"w": facts}}
+			l := New(src, Options{Refresh: time.Nanosecond, MaxAge: 7 * time.Second, Head: func() uint64 { return head }, Now: c.now})
+			ctx := context.Background()
+			first := l.Check(ctx, "w", "o1", 100)
+			if !first.Known || first.OK == facts.Paused {
+				t.Fatalf("%s %+v: first answer = %+v", name, facts, first)
+			}
+			src.err = errors.New("endpoint unavailable")
+			for i := 1; i <= tc.within; i++ {
+				tc.step(c, &head)
+				if d := l.Admit(ctx, "w", "o1", 100, hold); d.OK != first.OK || !d.Known || d.Reason != first.Reason {
+					t.Fatalf("%s %+v, step %d = %+v, want the last figure", name, facts, i, d)
+				}
+			}
+			tc.step(c, &head)
+			for call, d := range map[string]Decision{"Admit": l.Admit(ctx, "w", "o1", 100, hold), "Check": l.Check(ctx, "w", "o1", 100)} {
+				if d.OK || d.Known || d.Reason != ReasonExpired {
+					t.Fatalf("%s %+v: %s past the limit = %+v, want %s", name, facts, call, d, ReasonExpired)
+				}
+			}
+			if len(l.res) != 0 {
+				t.Fatalf("%s: a refused order still holds quota", name)
+			}
+			src.err = nil
+			if d := l.Admit(ctx, "w", "o1", 100, hold); d.OK != first.OK || !d.Known {
+				t.Fatalf("%s: once the chain answers again = %+v", name, d)
+			}
+		}
+	}
+}
+
+// A refresh interval above the age limit does not lengthen it.
+func TestRefreshIntervalIsBoundByTheAgeLimit(t *testing.T) {
+	c, head := newClock(), uint64(100)
+	src := &fakeSource{facts: map[string]Facts{"w": enforced(500)}}
+	l := New(src, Options{Refresh: time.Hour, Head: func() uint64 { return head }, Now: c.now})
+	ctx := context.Background()
+	l.Check(ctx, "w", "o1", 1)
+	head += MaxAgeBlocks
+	if l.Check(ctx, "w", "o1", 1); src.calls != 1 {
+		t.Fatalf("reads = %d, want one within the limit", src.calls)
+	}
+	head++
+	if l.Check(ctx, "w", "o1", 1); src.calls != 2 {
+		t.Fatalf("reads = %d, want a new one past the limit", src.calls)
+	}
+}
+
+// "Not supported" is no figure of a Worker: when such a chain cannot be read later, the order is let
+// through as if nothing was ever read.
+func TestUnsupportedAnswerDoesNotExpire(t *testing.T) {
+	c := newClock()
+	src := &fakeSource{err: ErrUnsupported}
+	l := New(src, Options{Refresh: time.Second, UnsupportedRetry: time.Minute, MaxAge: 5 * time.Second, Now: c.now})
+	l.Check(context.Background(), "w", "o1", 1)
+	src.err = errors.New("endpoint unavailable")
+	c.add(2 * time.Minute)
+	if d := l.Check(context.Background(), "w", "o1", 1); !d.OK || d.Known {
+		t.Fatalf("decision = %+v, want let through and not known", d)
+	}
+}
