@@ -163,8 +163,10 @@ type orderState struct {
 	NewRound bool `json:"new_round,omitempty"`
 	// Resent is set while a failed sequence that was sent again has not opened its next round:
 	// the round opens only if the stored order still follows the session's sticky state.
-	Resent bool         `json:"resent,omitempty"`
-	Rounds []roundState `json:"rounds,omitempty"`
+	Resent bool `json:"resent,omitempty"`
+	// WalkFromStart: every round of the signed order starts at rank 0 (Dispatcher.walkFromStart).
+	WalkFromStart bool         `json:"walk_from_start,omitempty"`
+	Rounds        []roundState `json:"rounds,omitempty"`
 
 	// Windows are the claim, rebuttal and challenge windows of the params the session froze, as
 	// read when the order was taken; its evidence is kept through them.
@@ -296,6 +298,34 @@ func (s *orderState) triedRank(rank uint32) bool {
 			if s.Rounds[i].Attempts[j].Rank == rank {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// skipped is what max_skips bounds: when every round starts at rank 0, a voided attempt counts too.
+func (s *orderState) skipped(walkFromStart bool) uint32 {
+	n := s.Skips
+	if walkFromStart {
+		for i := range s.Rounds {
+			for j := range s.Rounds[i].Attempts {
+				if s.Rounds[i].Attempts[j].Outcome == outcomeVoided {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// membersLeft reports whether a new round could still ask a member.
+func (s *orderState) membersLeft(walkFromStart bool) bool {
+	if !walkFromStart {
+		return int(s.Cursor) < len(s.Members)
+	}
+	for i := range s.Members {
+		if !s.triedRank(uint32(i)) {
+			return true
 		}
 	}
 	return false

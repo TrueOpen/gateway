@@ -169,7 +169,7 @@ func (d *Dispatcher) recordWithoutWinner(st *orderState, last *taskv1.DispatchTi
 			}
 		}
 	}
-	record, err := buildRecord(d.cfg.ChainID, d.cfg.Builder, st, last, make([]byte, 32))
+	record, err := buildRecord(d.cfg.ChainID, d.cfg.Builder, st, last, make([]byte, 32), d.cfg.Dispatch.StateWalkRule)
 	if err != nil {
 		return nil, err
 	}
