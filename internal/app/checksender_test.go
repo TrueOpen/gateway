@@ -45,3 +45,11 @@ func TestAMistakeInCheckSenderDoesNotStopTheBuilder(t *testing.T) {
 		})
 	}
 }
+
+func TestAPanicOfTheCheckSenderDoesNotStopTheStart(t *testing.T) {
+	var out bytes.Buffer
+	s := checkSenderOrNone(slog.New(slog.NewTextHandler(&out, nil)), opsmetrics.New(), func() (*checksender.Sender, error) { panic("boom") })
+	if s != nil || strings.Count(out.String(), checksender.Alert) != 1 || !strings.Contains(out.String(), "boom") {
+		t.Fatalf("sender %v, log %s", s, out.String())
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime/debug"
 
 	nexusv1 "github.com/TrueOpen/nexus/gen/trueopen/nexus/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
@@ -22,10 +23,22 @@ import (
 // maxCheckInputBytes bounds an input file of check_sender.orders.
 const maxCheckInputBytes = 32 << 20
 
-// startableCheckSender is newCheckSender for a Builder that starts in any case: a mistake in
+// startableCheckSender is newCheckSender for a Builder that starts in any case: a fault of
 // check_sender costs it the check orders, not the orders of its users.
 func startableCheckSender(cfg config.Config, builder string, task, hub chaincli.Client, waiting dispatcher.CheckOrders, store kv.Store, metrics *opsmetrics.Registry, log *slog.Logger) *checksender.Sender {
-	s, err := newCheckSender(cfg, builder, task, hub, waiting, store, metrics, log)
+	return checkSenderOrNone(log, metrics, func() (*checksender.Sender, error) {
+		return newCheckSender(cfg, builder, task, hub, waiting, store, metrics, log)
+	})
+}
+
+func checkSenderOrNone(log *slog.Logger, metrics *opsmetrics.Registry, build func() (*checksender.Sender, error)) (s *checksender.Sender) {
+	defer func() {
+		if p := recover(); p != nil {
+			s = nil
+			checkSenderOff(log, metrics, fmt.Errorf("panic: %v\n%s", p, debug.Stack()))
+		}
+	}()
+	s, err := build()
 	if err != nil {
 		checkSenderOff(log, metrics, err)
 		return nil

@@ -209,6 +209,26 @@ func TestAnOrderNobodyTookIsSentAgain(t *testing.T) {
 	}
 }
 
+// What the intake answers says nothing about the Worker: an order that came back with an error is
+// one like any other once the chain has it, and no word about its Worker is sent or stored but
+// the count of its orders.
+func TestAnErrorOfTheIntakeIsNoVerdict(t *testing.T) {
+	w := newWorld(t)
+	w.waiting[modelA] = []string{"n1"}
+	w.refuse = errors.New("the Worker has no weight for the order's model profile")
+	if busy, err := w.round(context.Background()); !busy || err == nil {
+		t.Fatalf("busy %v, %v", busy, err)
+	}
+	w.refuse = nil
+	w.look(true, 1)
+	w.recorded("n1")
+	w.waiting[modelA] = nil // the chain passed the Worker
+	w.look(false, 1)
+	if w.day.Orders["n1"] != 1 || w.alerts() != 0 {
+		t.Fatalf("counted %v, log %s", w.day.Orders, w.log.String())
+	}
+}
+
 func TestDailyLimit(t *testing.T) {
 	w := newWorld(t)
 	w.waiting[modelA] = []string{"n1", "n2"}
