@@ -342,7 +342,6 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	var liabilityFilter dispatcher.LiabilityFilter
 	if lpReader, ok := hubChain.(chaincli.LiabilityParamsReader); ok {
 		od.Liability = newWorkerLiability(hubChain, lpReader, time.Now, od.chainHead)
-		od.Liability.bootstrap = od.bootstrapMargin(deps)
 		liabilityFilter = od.Liability
 	}
 	od.Dispatcher, err = dispatcher.New(dispatcher.Config{

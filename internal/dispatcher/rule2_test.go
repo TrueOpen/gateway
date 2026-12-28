@@ -342,3 +342,51 @@ func TestStakelessTriedMemberRetainedInPassRoster(t *testing.T) {
 		t.Fatalf("pass 2 roster members = %v, want both slot 7 (tried) and slot 1", pass2Roster.GetMembers())
 	}
 }
+
+// The quota an offer is checked against may be lowered (workerquota.Options.InForce). The passes of
+// stakeless admission do not follow it: a member the chain's own figure covers is listed in pass 1,
+// is offered the order in its turn, and the order's value is held for it. With bonds required the
+// lowered quota decides, and the member's ticket is not sent.
+func TestStakelessPassesFollowTheQuotaAsReported(t *testing.T) {
+	for _, stakeless := range []bool{true, false} {
+		e := newEnv(t)
+		e.orderTerms = func(o *taskv1.TaskOrderV3) {
+			o.GenerationParams = &taskv1.GenerationParamsV1{MaxOutputTokens: 1000}
+			o.PriceBid = &sharedv1.Amount{AtomicUnits: "1000000"}
+			o.MaxFee = &sharedv1.Amount{AtomicUnits: "5000"}
+		}
+		ep := dispatchdraw.Epoch{Number: 1, ReferenceHeight: 100, SnapshotID: fill32(0x37), WeightRuleVersion: 2, StakelessAdmission: stakeless}
+		members := []dispatch.RosterMember{
+			{Slot: 7, SlotVersion: 1, OperatorAddress: op7, CandidateWeight: 30},
+			{Slot: 1, SlotVersion: 1, OperatorAddress: op1, CandidateWeight: 20},
+		}
+		e.drawer.epoch = ep
+		e.drawer.pool = dispatchdraw.NewPoolWithStaked(ep, testProfile, members, map[uint32]bool{7: true, 1: true})
+		e.drawer.drawn = members
+		e.d.cfg.Pricing = rule2Pricing(1000)
+		qsrc := &quotaSource{facts: map[string]workerquota.Facts{op7: enforcedQuota(5000), op1: enforcedQuota(5000)}}
+		lowered := 0
+		q := workerquota.New(qsrc, workerquota.Options{Now: e.clock.Now, InForce: func(_ context.Context, operator string, f workerquota.Facts) workerquota.Facts {
+			lowered++
+			if operator == op7 {
+				f.Remaining = 0
+			}
+			return f
+		}})
+		e.d.cfg.Quota = q
+		e.dispatch(e.order(e.session(0xaf, 0), 0, 1))
+		op, ticket, _ := e.lastOffer()
+		if !stakeless {
+			if op != op1 || lowered == 0 {
+				t.Fatalf("bonds required: offered to %s after %d lowered answers, want op1", op, lowered)
+			}
+			continue
+		}
+		if op != op7 || ticket.GetRank() != 0 || ticket.GetDispatchRound() != 0 || lowered != 0 {
+			t.Fatalf("stakeless offer = (%s, rank=%d, round=%d) after %d lowered answers, want (op7, 0, 0) and none", op, ticket.GetRank(), ticket.GetDispatchRound(), lowered)
+		}
+		if d := q.Check(workerquota.AsReported(context.Background()), op7, "another order", 1); d.Local != 1100 {
+			t.Fatalf("held for op7 while its ticket is out: %d, want 1100", d.Local)
+		}
+	}
+}

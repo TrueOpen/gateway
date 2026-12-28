@@ -1,8 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,8 +48,9 @@ func TestBootstrapMarginLength(t *testing.T) {
 	}
 }
 
-// Bootstrap funds count in the bond, the liability and the quota of a Worker until the margin
-// before their end, and not from there on.
+// Bootstrap funds count in the bond and the quota of a Worker until the margin before their end,
+// and not from there on. The liability, which only decides who is on a stakeless roster, follows
+// the chain's figures all along.
 func TestBootstrapFundsStopCountingBeforeTheirEnd(t *testing.T) {
 	const end = 1_797_120_000
 	current := chaincli.WorkerBondFloors{2: 1200}
@@ -69,11 +73,11 @@ func TestBootstrapFundsStopCountingBeforeTheirEnd(t *testing.T) {
 		states[name] = &hubv1.ServiceBondState{ActiveBond: a.Effective - a.Bootstrap, ReservedLiability: a.Effective - a.Available}
 	}
 	type answer struct {
-		bond, available, quota, remaining uint64
-		offered                           bool
+		bond, quota, remaining uint64
+		offered                bool
 	}
-	full := map[string]answer{"own": {1200, 1200, 2400, 2300, true}, "mixed": {1200, 1100, 2400, 2300, true}, "only": {1200, 1200, 2400, 2300, true}, "spare": {1500, 1500, 3000, 2900, true}}
-	near := map[string]answer{"own": {1200, 1200, 2400, 2300, true}, "mixed": {1000, 900, 2000, 1900, false}, "only": {0, 0, 0, 0, false}, "spare": {1200, 1200, 2400, 2300, true}}
+	full := map[string]answer{"own": {1200, 2400, 2300, true}, "mixed": {1200, 2400, 2300, true}, "only": {1200, 2400, 2300, true}, "spare": {1500, 3000, 2900, true}}
+	near := map[string]answer{"own": {1200, 2400, 2300, true}, "mixed": {1000, 2000, 1900, false}, "only": {0, 0, 0, false}, "spare": {1200, 2400, 2300, true}}
 	for _, c := range []struct {
 		name   string
 		left   time.Duration // to the end of the funds
@@ -94,7 +98,6 @@ func TestBootstrapFundsStopCountingBeforeTheirEnd(t *testing.T) {
 			f := newWorkerBondFloor(chain, chain, time.Second, now, func() uint64 { return 250 })
 			f.multiples, f.bootstrap = fixedMultiple(400), margin
 			l := newWorkerLiability(&fakeLiabilityChain{epochLength: 100, bonds: states, admissions: views}, nil, now, func() uint64 { return 250 })
-			l.bootstrap = margin
 			ctx := context.Background()
 			for operator, want := range c.want {
 				below, known, bond, _ := f.BelowFloor(ctx, operator, []byte{0xaa}, 1)
@@ -108,8 +111,8 @@ func TestBootstrapFundsStopCountingBeforeTheirEnd(t *testing.T) {
 				if !ok {
 					t.Fatalf("%s: no bond row", operator)
 				}
-				if effective, available, ok := l.bondForAdmission(ctx, row); !ok || effective != want.bond || available != want.available {
-					t.Errorf("%s: liability: effective %d available %d, want %+v", operator, effective, available, want)
+				if effective, available, ok := l.bondForAdmission(ctx, row); !ok || effective != views[operator].Effective || available != views[operator].Available {
+					t.Errorf("%s: liability: effective %d available %d, want %+v", operator, effective, available, views[operator])
 				}
 				quota := 2 * views[operator].Effective
 				q := f.quotaInForce(ctx, operator, workerquota.Facts{Enforced: true, Quota: quota, ReservedValue: 60, SettledValue: 40, Remaining: quota - 100})
@@ -216,6 +219,13 @@ func TestQuotaLedgerLeavesOutFundsNearTheirEnd(t *testing.T) {
 	if d := l.Admit(ctx, "w", "o", 1900, time.Second); !d.OK {
 		t.Fatalf("within what is left without the funds: %+v", d)
 	}
+	reported := workerquota.AsReported(ctx)
+	if d := l.Check(reported, "w", "o", 2300); !d.OK || d.Facts.Quota != 2400 {
+		t.Fatalf("as reported: %+v", d)
+	}
+	if d := l.Check(reported, "w", "o", 2301); d.OK {
+		t.Fatalf("above the quota as reported: %+v", d)
+	}
 	off := &quotaFloorChain{floorChain{bonds: map[string]bondRow{"w": row}}, chaincli.WorkerQuota{Quota: 2400}}
 	if d := ledger(off).Check(ctx, "w", "o", 9999); !d.OK || off.bondReads != 0 {
 		t.Fatalf("not enforced: %+v after %d bond reads", d, off.bondReads)
@@ -224,4 +234,36 @@ func TestQuotaLedgerLeavesOutFundsNearTheirEnd(t *testing.T) {
 	if d := ledger(down).Check(ctx, "w", "o", 1); d.OK {
 		t.Fatalf("a bond that cannot be read: %+v", d)
 	}
+	if d := ledger(down).Check(reported, "w", "o", 2300); !d.OK {
+		t.Fatalf("as reported with a bond that cannot be read: %+v", d)
+	}
+}
+
+// A bond row without admission amounts is logged, at most once per interval over all Workers; a row
+// with them, or no row, is not.
+func TestBondWithoutAdmissionAmountsIsLogged(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	reported := bonded(1200)
+	reported.admission = &chaincli.BondAdmission{Effective: 1200, Available: 1200}
+	chain := &floorChain{bonds: map[string]bondRow{"new": reported, "old1": bonded(1), "old2": bonded(2)}}
+	f := newWorkerBondFloor(chain, chain, time.Second, func() time.Time { return now }, func() uint64 { return 0 })
+	var out bytes.Buffer
+	f.log = slog.New(slog.NewTextHandler(&out, nil))
+	lines := func(want int, operators ...string) {
+		t.Helper()
+		for _, operator := range operators {
+			if _, ok := f.readBond(context.Background(), operator); !ok {
+				t.Fatalf("%s: bond not read", operator)
+			}
+		}
+		if got := strings.Count(out.String(), "reports no admission amounts"); got != want {
+			t.Fatalf("after %v: %d lines, want %d", operators, got, want)
+		}
+	}
+	lines(0, "new", "none")
+	lines(1, "old1", "old2")
+	now = now.Add(unreportedLogInterval - time.Second)
+	lines(1, "old1")
+	now = now.Add(2 * time.Second)
+	lines(2, "old2")
 }

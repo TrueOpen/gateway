@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/bits"
 	"sync"
 	"time"
@@ -33,7 +34,7 @@ func workerQuota(deps orderDispatchDeps, od *orderDispatch) (dispatcher.Quota, d
 	var floor dispatcher.BondFloor
 	if reader, ok := chain.(chaincli.WorkerBondFloorReader); ok {
 		od.bondRules = newWorkerBondFloor(chain, reader, refresh, time.Now, od.chainHead)
-		od.bondRules.bootstrap = od.bootstrapMargin(deps)
+		od.bondRules.bootstrap, od.bondRules.log = od.bootstrapMargin(deps), deps.Log
 		floor = od.bondRules
 	}
 	reader, ok := chain.(chaincli.WorkerQuotaReader)
@@ -68,7 +69,7 @@ func workerBondMultiple(deps orderDispatchDeps, od *orderDispatch) dispatcher.Bo
 			refresh = bondFloorParamsRefresh
 		}
 		od.bondRules = newWorkerBondFloor(chain, nil, refresh, time.Now, od.chainHead)
-		od.bondRules.bootstrap = od.bootstrapMargin(deps)
+		od.bondRules.bootstrap, od.bondRules.log = od.bootstrapMargin(deps), deps.Log
 	}
 	od.bondRules.multiples = reader
 	return od.bondRules
@@ -111,6 +112,10 @@ func prereadOffer(od *orderDispatch, keys servicekey.Resolver) func(context.Cont
 // them is followed within a block.
 const bondFloorParamsRefresh = 30 * time.Second
 
+// unreportedLogInterval is the least time between two log lines about bond rows that came without
+// admission amounts; with an older chain node every row does.
+const unreportedLogInterval = 10 * time.Minute
+
 // bondFloorChain is what the bond floor check reads from the chain.
 type bondFloorChain interface {
 	QueryProfile(ctx context.Context, modelID string, profileVersion uint32) (chaincli.ProfileState, error)
@@ -149,6 +154,7 @@ type workerBondFloor struct {
 	multiples chaincli.WorkerBondMultipleReader
 	// bootstrap tells which bootstrap funds are near their end; nil counts none.
 	bootstrap *bootstrapMargin
+	log       *slog.Logger // nil logs nothing
 	refresh   time.Duration
 	now       func() time.Time
 	// head is the latest chain height seen, 0 before any; it is not a chain read.
@@ -164,6 +170,7 @@ type workerBondFloor struct {
 	epochLengthAt readStamp
 	tiers         map[string]uint32
 	bonds         map[string]cachedBond
+	unreportedAt  time.Time
 }
 
 // readStamp is when a cached chain read was made: the wall clock and the chain height the order
@@ -433,7 +440,15 @@ func (f *workerBondFloor) readBond(ctx context.Context, operator string) (cached
 		effectiveEpoch: answer.State.GetEffectiveBondEpoch(), admission: answer.Admission, at: stamp}
 	f.mu.Lock()
 	f.bonds[operator] = fresh
+	unreported := f.log != nil && answer.State != nil && answer.Admission == nil && stamp.at.Sub(f.unreportedAt) >= unreportedLogInterval
+	if unreported {
+		f.unreportedAt = stamp.at
+	}
 	f.mu.Unlock()
+	if unreported {
+		f.log.Warn("the chain node reports no admission amounts with a Worker's bond; the bond is worked out from the row, and bootstrap funds in the reported quota cannot be told apart",
+			"operator", operator)
+	}
 	return fresh, true
 }
 

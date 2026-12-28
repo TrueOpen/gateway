@@ -82,10 +82,19 @@ type Options struct {
 	// UnsupportedRetry is how long an ErrUnsupported answer is remembered.
 	UnsupportedRetry time.Duration
 	// InForce adapts an enforced answer at the time of an offer, outside the ledger's lock; nil
-	// uses the chain's figures as they are.
+	// uses the chain's figures as they are, and so does a call with an AsReported context.
 	InForce func(ctx context.Context, operator string, facts Facts) Facts
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+}
+
+type asReportedKey struct{}
+
+// AsReported returns a context with which Admit and Check use the chain's figures as they are,
+// without Options.InForce. Stakeless admission takes it: the chain records an order above the quota
+// there, and the quota only decides the pass a Worker is listed in, by the chain's present figures.
+func AsReported(ctx context.Context) context.Context {
+	return context.WithValue(ctx, asReportedKey{}, true)
 }
 
 type reservation struct {
@@ -305,7 +314,7 @@ func (l *Ledger) Snapshot() []View {
 // factsInForce is read's answer as an offer made now may use it.
 func (l *Ledger) factsInForce(ctx context.Context, operator string, now time.Time) (Facts, bool) {
 	facts, known := l.read(ctx, operator, now)
-	if known && facts.Enforced && l.opts.InForce != nil {
+	if known && facts.Enforced && l.opts.InForce != nil && ctx.Value(asReportedKey{}) == nil {
 		facts = l.opts.InForce(ctx, operator, facts)
 	}
 	return facts, known

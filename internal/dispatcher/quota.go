@@ -56,13 +56,14 @@ type trackedQuotaTask struct {
 
 // quotaExhausted reports whether operator's period order quota is enforced and insufficient for
 // orderVal (without mutating reservations). When quota is disabled, not enforced, or unreadable,
-// it returns false so bonded members stay in pass 1.
+// it returns false so bonded members stay in pass 1. The passes are those of stakeless admission, so
+// the chain's figures are used as reported.
 func (d *Dispatcher) quotaExhausted(ctx context.Context, o *order, operator string, orderVal uint64) bool {
 	checker, ok := d.cfg.Quota.(quotaChecker)
 	if !ok || checker == nil {
 		return false
 	}
-	dec := checker.Check(ctx, operator, stateKey(o.st.SessionID, o.st.Sequence), orderVal)
+	dec := checker.Check(workerquota.AsReported(ctx), operator, stateKey(o.st.SessionID, o.st.Sequence), orderVal)
 	return dec.Known && dec.Facts.Enforced && !dec.OK && dec.Reason == workerquota.ReasonQuota
 }
 
@@ -129,6 +130,9 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 				return opsmetrics.SkipWorkerQuota
 			}
 		}
+	}
+	if stakeless {
+		ctx = workerquota.AsReported(ctx)
 	}
 	dec := d.cfg.Quota.Admit(ctx, operator, orderKey, resVal, hold)
 	switch {

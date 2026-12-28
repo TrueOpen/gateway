@@ -46,14 +46,14 @@ type currentPoolRuleReader interface {
 // chain's bondCoversDuty rule); unbonded Workers must have active_task_liability_count <
 // unstaked_inflight_cap. The effective and the available bond are the ones the chain reports for
 // admission (hub ServiceBondAdmissionV1); for a chain that does not report them they are worked out
-// from the bond row. Any unreadable chain state fails open.
+// from the bond row. The answer decides who is on the roster of a stakeless round, so it follows the
+// chain's present figures and no margin before the end of bootstrap funds is taken off. Any
+// unreadable chain state fails open.
 type workerLiability struct {
 	chain  liabilityChain
 	params chaincli.LiabilityParamsReader
-	// bootstrap tells which bootstrap funds are near their end; nil counts none.
-	bootstrap *bootstrapMargin
-	now       func() time.Time
-	head      func() uint64
+	now    func() time.Time
+	head   func() uint64
 
 	mu            sync.Mutex
 	lp            chaincli.LiabilityParams
@@ -144,11 +144,7 @@ func (l *workerLiability) CanTakeOrder(ctx context.Context, operator string, sta
 // while the epoch it depends on is not known.
 func (l *workerLiability) bondForAdmission(ctx context.Context, row cachedLiabilityBond) (effective, available uint64, ok bool) {
 	if a := row.admission; a != nil {
-		out := l.bootstrap.without(ctx, a)
-		if effective, available = a.Effective-out, a.Available; out > 0 {
-			available = effective - min(row.reserved, effective)
-		}
-		return effective, available, true
+		return a.Effective, a.Available, true
 	}
 	effective = row.active
 	if row.effectiveEpoch != 0 && row.effective != row.active {
