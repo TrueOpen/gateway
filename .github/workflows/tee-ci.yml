@@ -50,6 +50,29 @@ jobs:
           ./dist/tee-linux-amd64/nexus-tee-verify -version
           ./dist/tee-linux-amd64/nexus --version
 
+  order-path-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Go 1.26.0
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26.0"
+          check-latest: false
+
+      - name: Vet the dispatcher, receipt and recorder packages
+        run: go vet ./internal/dispatcher/... ./internal/v1receipt/... ./internal/recorder/...
+
+      - name: Run dispatcher, receipt and recorder unit tests
+        run: |
+          CGO_ENABLED=1 go test -race -count=1 -timeout 20m \
+            ./internal/dispatcher/... \
+            ./internal/v1receipt/... \
+            ./internal/recorder/...
+
   tee-image:
     runs-on: ubuntu-latest
     steps:
