@@ -108,6 +108,7 @@ message InferTimeoutPauseState {
 message InferTimeoutEntryV1 {
   uint64 height = 1;
   string gateway_address = 2;
+  bytes task_id = 3;
 }
 
 // QuotaOverchargeStatusV1 is where the refund of an over-quota fee stands.
@@ -260,6 +261,15 @@ message EventPenaltyLockReleased {
   shared.v1.Amount locked_amount = 3;
   // A Verifier's pending penalty; effect_id is then zero.
   uint64 verifier_penalty_id = 4;
+}
+
+// EventInferTimeoutPaused is emitted when unfinished orders stop new ones for a
+// GPU node. timeouts are the orders that were counted.
+message EventInferTimeoutPaused {
+  string worker_address = 1;
+  uint64 height = 2;
+  uint64 paused_until_height = 3;
+  repeated InferTimeoutEntryV1 timeouts = 4;
 }
 
 // EventQuotaOvercharge is emitted on every change of a QuotaOverchargeState.

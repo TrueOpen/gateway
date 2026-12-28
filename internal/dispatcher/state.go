@@ -60,6 +60,10 @@ type attemptState struct {
 	// InlineInput records that the order's input bytes were pushed inline in DispatchOfferV1. A
 	// late accept of such a ticket is answered with a revoke (lateAcceptRevoke).
 	InlineInput bool `json:"inline_input,omitempty"`
+	// Attested records that the ticket asks for input attestation (issue_height, answer_by_ms).
+	Attested bool `json:"attested,omitempty"`
+	// NotAttested is why it does not although the order's schedule row allows it (attestedWindow).
+	NotAttested string `json:"not_attested,omitempty"`
 	// Outcome is UNSPECIFIED while the ticket is out.
 	Outcome taskv1.DispatchAttemptOutcomeV1 `json:"outcome"`
 	// Reject is the signed DispatchRejectV1 of a REJECTED attempt as received, RejectDigest its
@@ -128,8 +132,11 @@ type orderState struct {
 	// InputTokens is the user's signed OrderInputTokensAttestationV1 received with the order, if
 	// any; it goes to the chain with the order's record.
 	InputTokens []byte `json:"input_tokens_attestation,omitempty"`
-	Phase       phase  `json:"phase"`
-	FailReason  string `json:"fail_reason,omitempty"`
+	// ClientAttests is the order's ReadsInputAttestation: without it no ticket of the order asks for
+	// input attestation.
+	ClientAttests bool   `json:"client_attests,omitempty"`
+	Phase         phase  `json:"phase"`
+	FailReason    string `json:"fail_reason,omitempty"`
 
 	// Epoch and Members are set once the order is drawn; Members is the complete order (after
 	// any sticky promotion), whose index is the ticket rank.

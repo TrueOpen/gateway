@@ -18,7 +18,7 @@ import (
 // Moving to a new wire release means re-running the tool, regenerating, and updating this value.
 func TestNodeMirrorDescriptorFingerprint(t *testing.T) {
 	got, summary := protofingerprint.Descriptor("hub/v1/", "shared/v1/", "task/v1/")
-	const want = "c4411bfff31fb197558e34f4fba455c80f272d917bd5d739a4b6a9e99b2fdccb"
+	const want = "f5f061179706fb7ad1a3c9d3d99d5caea53566edc31f07c5a77a9a0ae91b41a0"
 	if got != want {
 		t.Fatalf("Node mirror descriptor fingerprint = %s, want %s (messages=%d enums=%d methods=%d)", got, want, summary.Messages, summary.Enums, summary.Methods)
 	}

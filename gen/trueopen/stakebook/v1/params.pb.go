@@ -27,8 +27,13 @@ type RoleCap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Role  StakeRole              `protobuf:"varint,1,opt,name=role,proto3,enum=stakebook.v1.StakeRole" json:"role,omitempty"`
 	Cap   *v1.Amount             `protobuf:"bytes,2,opt,name=cap,proto3" json:"cap,omitempty"`
-	// Most one address may hold in the role; zero means only cap applies.
+	// Most one address may hold in the role, for GPU nodes with one card; zero means
+	// only cap applies.
 	PerAddressCap *v1.Amount `protobuf:"bytes,3,opt,name=per_address_cap,json=perAddressCap,proto3" json:"per_address_cap,omitempty"`
+	// Most one address may hold in the GPU role with several verified cards, see
+	// MsgAllocateBootstrap.verified_cards. Zero for the other roles; zero for GPU means
+	// that an address counts as one card.
+	PerClusterCap *v1.Amount `protobuf:"bytes,4,opt,name=per_cluster_cap,json=perClusterCap,proto3" json:"per_cluster_cap,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -80,6 +85,13 @@ func (x *RoleCap) GetCap() *v1.Amount {
 func (x *RoleCap) GetPerAddressCap() *v1.Amount {
 	if x != nil {
 		return x.PerAddressCap
+	}
+	return nil
+}
+
+func (x *RoleCap) GetPerClusterCap() *v1.Amount {
+	if x != nil {
+		return x.PerClusterCap
 	}
 	return nil
 }
@@ -516,11 +528,12 @@ var File_stakebook_v1_params_proto protoreflect.FileDescriptor
 
 const file_stakebook_v1_params_proto_rawDesc = "" +
 	"\n" +
-	"\x19stakebook/v1/params.proto\x12\fstakebook.v1\x1a\x16shared/v1/amount.proto\x1a\x1cstakebook/v1/stakebook.proto\"\x96\x01\n" +
+	"\x19stakebook/v1/params.proto\x12\fstakebook.v1\x1a\x16shared/v1/amount.proto\x1a\x1cstakebook/v1/stakebook.proto\"\xd1\x01\n" +
 	"\aRoleCap\x12+\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x17.stakebook.v1.StakeRoleR\x04role\x12#\n" +
 	"\x03cap\x18\x02 \x01(\v2\x11.shared.v1.AmountR\x03cap\x129\n" +
-	"\x0fper_address_cap\x18\x03 \x01(\v2\x11.shared.v1.AmountR\rperAddressCap\"\xbf\x11\n" +
+	"\x0fper_address_cap\x18\x03 \x01(\v2\x11.shared.v1.AmountR\rperAddressCap\x129\n" +
+	"\x0fper_cluster_cap\x18\x04 \x01(\v2\x11.shared.v1.AmountR\rperClusterCap\"\xbf\x11\n" +
 	"\x11StakebookParamsV1\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x124\n" +
 	"\x16channel_stake_multiple\x18\x02 \x01(\rR\x14channelStakeMultiple\x12'\n" +
@@ -588,20 +601,21 @@ var file_stakebook_v1_params_proto_depIdxs = []int32{
 	3,  // 0: stakebook.v1.RoleCap.role:type_name -> stakebook.v1.StakeRole
 	4,  // 1: stakebook.v1.RoleCap.cap:type_name -> shared.v1.Amount
 	4,  // 2: stakebook.v1.RoleCap.per_address_cap:type_name -> shared.v1.Amount
-	4,  // 3: stakebook.v1.StakebookParamsV1.channel_tier2_min_real:type_name -> shared.v1.Amount
-	4,  // 4: stakebook.v1.StakebookParamsV1.channel_tier3_min_real:type_name -> shared.v1.Amount
-	4,  // 5: stakebook.v1.StakebookParamsV1.single_card_average_bond:type_name -> shared.v1.Amount
-	0,  // 6: stakebook.v1.StakebookParamsV1.bootstrap_role_caps:type_name -> stakebook.v1.RoleCap
-	4,  // 7: stakebook.v1.StakebookParamsV1.bootstrap_daily_allocation_cap:type_name -> shared.v1.Amount
-	5,  // 8: stakebook.v1.StakebookParamsV1.routine_tier:type_name -> stakebook.v1.VoteTierParams
-	5,  // 9: stakebook.v1.StakebookParamsV1.high_tier:type_name -> stakebook.v1.VoteTierParams
-	4,  // 10: stakebook.v1.StakebookParamsV1.stake_voting_activation_total:type_name -> shared.v1.Amount
-	4,  // 11: stakebook.v1.StakebookParamsV1.min_vote_power:type_name -> shared.v1.Amount
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	4,  // 3: stakebook.v1.RoleCap.per_cluster_cap:type_name -> shared.v1.Amount
+	4,  // 4: stakebook.v1.StakebookParamsV1.channel_tier2_min_real:type_name -> shared.v1.Amount
+	4,  // 5: stakebook.v1.StakebookParamsV1.channel_tier3_min_real:type_name -> shared.v1.Amount
+	4,  // 6: stakebook.v1.StakebookParamsV1.single_card_average_bond:type_name -> shared.v1.Amount
+	0,  // 7: stakebook.v1.StakebookParamsV1.bootstrap_role_caps:type_name -> stakebook.v1.RoleCap
+	4,  // 8: stakebook.v1.StakebookParamsV1.bootstrap_daily_allocation_cap:type_name -> shared.v1.Amount
+	5,  // 9: stakebook.v1.StakebookParamsV1.routine_tier:type_name -> stakebook.v1.VoteTierParams
+	5,  // 10: stakebook.v1.StakebookParamsV1.high_tier:type_name -> stakebook.v1.VoteTierParams
+	4,  // 11: stakebook.v1.StakebookParamsV1.stake_voting_activation_total:type_name -> shared.v1.Amount
+	4,  // 12: stakebook.v1.StakebookParamsV1.min_vote_power:type_name -> shared.v1.Amount
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_stakebook_v1_params_proto_init() }

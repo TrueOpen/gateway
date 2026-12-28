@@ -314,6 +314,11 @@ func (d *Dispatcher) step(ctx context.Context, o *order) done {
 				return out
 			}
 		}
+		if err := checkAttestationRow(d.attestationRow(o.signed.GetOrder(), st.BoundChangeHeight)); err != nil {
+			d.log.Error("order not dispatched: its input attestation rule is above what this Builder supports",
+				"alert", "input_attestation_unsupported", "session_id", st.SessionID, "order_sequence", st.Sequence, "err", err)
+			return d.fail(o, err)
+		}
 		params := d.params.Load()
 		if skips := st.skipped(st.WalkFromStart); skips > params.MaxSkips {
 			return d.fail(o, d.walkExhausted(ctx, st, skipsExhausted(skips, params.MaxSkips, st.skipSummary())))
@@ -826,6 +831,13 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 			skip = opsmetrics.SkipOfferGateWait
 		}
 	}
+	var attested attestedWindow
+	plainTimeoutMs := timeoutMs
+	if skip == "" {
+		if attested = d.attestedWindow(ctx, o, operator, rttMs, measured); attested.on() {
+			timeoutMs = attested.acceptMs
+		}
+	}
 	readCtx, endReads := ctx, func() {}
 	if skip == "" && d.cfg.Preread != nil {
 		// The chain reads of the checks below start together; the checks still run in their order,
@@ -866,6 +878,9 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 		d.kickAll(d.offers.leave(operator, o.key(), now))
 	}
 	reachable := skip == ""
+	if !reachable {
+		attested, timeoutMs = attestedWindow{}, plainTimeoutMs
+	}
 	sent := false
 	defer func() {
 		// A reservation whose offer did not go out is given back.
@@ -899,6 +914,9 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 	now = d.clock.Now()
 	deadlineMs := uint64(now.UnixMilli()) + timeoutMs
 	ticket := d.ticket(o, cand, deadlineMs)
+	if attested.on() {
+		ticket.IssueHeight, ticket.AnswerByMs = d.cfg.Sessions.Head(), uint64(now.UnixMilli())+attested.answerMs
+	}
 	raw, hash, err := signTicket(d.cfg.Signer.Key(), ticket)
 	if err != nil {
 		releaseInline()
@@ -927,7 +945,10 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 		Ticket: raw, Hash: append([]byte(nil), hash[:]...), Rank: cand.Rank, Operator: operator,
 		DeadlineMs: deadlineMs, Tier: tier, WaitMs: uint32(timeoutMs),
 		HadFreeSlot: &hadFree, SlotIssued: slotIssued, SlotNonce: slotNonce, Sent: reachable,
-		InlineInput: len(inlineInput) > 0,
+		InlineInput: len(inlineInput) > 0, Attested: attested.on(), NotAttested: attested.skip,
+	}
+	if label := attested.outcome(); label != "" {
+		d.cfg.Metrics.Inc(opsmetrics.CounterTicketAttestation, label)
 	}
 	if !reachable {
 		a.Outcome = outcomeTimeout
@@ -1069,18 +1090,8 @@ type PreparedInputs interface {
 // loadInlineInput reads the order's input of size bytes and checks it against the order's
 // input_hash; nil when it cannot be read or does not match. Caller holds o.mu.
 func (d *Dispatcher) loadInlineInput(ctx context.Context, o *order, size uint64) []byte {
-	rc, stored, err := d.cfg.Inputs.OpenInput(ctx, o.st.SessionID, o.st.TaskID, o.st.TaskHash)
-	if err != nil {
-		// OpenTask hands the order over before it marks the input READY, so the first offer of a
-		// fast walk can run ahead of the INPUT index (not found); the prepared bytes are already
-		// on disk under the order's full key. What is read either way is checked against the
-		// order's input_hash below.
-		if prepared, ok := d.cfg.Inputs.(PreparedInputs); ok {
-			if prc, pstored, perr := prepared.OpenPreparedInput(ctx, o.st.SessionID, o.st.TaskID, o.st.TaskHash, o.signed.GetOrder().GetInputHash()); perr == nil {
-				rc, stored, err = prc, pstored, nil
-			}
-		}
-	}
+	// What is read is checked against the order's input_hash below.
+	rc, stored, err := d.openInput(ctx, o.st.SessionID, o.st.TaskID, o.st.TaskHash, o.signed.GetOrder().GetInputHash())
 	if err != nil {
 		d.log.Warn("inline dispatch input open failed; falling back to post-accept input fetch",
 			"session_id", o.st.SessionID, "order_sequence", o.st.Sequence, "err", err)

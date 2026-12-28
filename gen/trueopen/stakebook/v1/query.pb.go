@@ -442,8 +442,11 @@ type ValidatorView struct {
 	DelegationRemaining *v1.Amount             `protobuf:"bytes,3,opt,name=delegation_remaining,json=delegationRemaining,proto3" json:"delegation_remaining,omitempty"`
 	// Whether the stake is at or above the threshold rewards need.
 	MeetsThreshold bool `protobuf:"varint,4,opt,name=meets_threshold,json=meetsThreshold,proto3" json:"meets_threshold,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the validator takes a new delegation now: it is not closed, not jailed and
+	// has not left. How much it takes is delegation_remaining.
+	AcceptsDelegation bool `protobuf:"varint,5,opt,name=accepts_delegation,json=acceptsDelegation,proto3" json:"accepts_delegation,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ValidatorView) Reset() {
@@ -500,6 +503,13 @@ func (x *ValidatorView) GetDelegationRemaining() *v1.Amount {
 func (x *ValidatorView) GetMeetsThreshold() bool {
 	if x != nil {
 		return x.MeetsThreshold
+	}
+	return false
+}
+
+func (x *ValidatorView) GetAcceptsDelegation() bool {
+	if x != nil {
+		return x.AcceptsDelegation
 	}
 	return false
 }
@@ -2235,12 +2245,13 @@ const file_stakebook_v1_query_proto_rawDesc = "" +
 	"\x0funbonding_total\x18\x04 \x01(\v2\x11.shared.v1.AmountR\x0eunbondingTotal\x12@\n" +
 	"\x12claimable_earnings\x18\x05 \x01(\v2\x11.shared.v1.AmountR\x11claimableEarnings\x12>\n" +
 	"\x11claimable_rewards\x18\x06 \x01(\v2\x11.shared.v1.AmountR\x10claimableRewards\x12:\n" +
-	"\x0fpending_rewards\x18\a \x01(\v2\x11.shared.v1.AmountR\x0ependingRewards\"\xec\x01\n" +
+	"\x0fpending_rewards\x18\a \x01(\v2\x11.shared.v1.AmountR\x0ependingRewards\"\x9b\x02\n" +
 	"\rValidatorView\x122\n" +
 	"\x05stake\x18\x01 \x01(\v2\x1c.stakebook.v1.ValidatorStakeR\x05stake\x128\n" +
 	"\x0edelegation_cap\x18\x02 \x01(\v2\x11.shared.v1.AmountR\rdelegationCap\x12D\n" +
 	"\x14delegation_remaining\x18\x03 \x01(\v2\x11.shared.v1.AmountR\x13delegationRemaining\x12'\n" +
-	"\x0fmeets_threshold\x18\x04 \x01(\bR\x0emeetsThreshold\"O\n" +
+	"\x0fmeets_threshold\x18\x04 \x01(\bR\x0emeetsThreshold\x12-\n" +
+	"\x12accepts_delegation\x18\x05 \x01(\bR\x11acceptsDelegation\"O\n" +
 	"\x16QueryValidatorsRequest\x12\x1f\n" +
 	"\vstart_after\x18\x01 \x01(\tR\n" +
 	"startAfter\x12\x14\n" +

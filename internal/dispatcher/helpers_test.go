@@ -167,7 +167,9 @@ type fakeStreams struct {
 	// inlineMax is what each operator's stream declared for inline offer input (absent: nothing,
 	// as a Cortex built before the field); reserveDeny refuses every reservation, as a full
 	// backlog does; reserved and released total the bytes reserved and given back.
-	inlineMax          map[string]uint64
+	inlineMax map[string]uint64
+	// attests names the operators whose stream declared input attestation.
+	attests            map[string]bool
 	reserveDeny        bool
 	reserved, released int
 	// backlog is UplinkBacklog's answer for every operator.
@@ -178,6 +180,12 @@ func (s *fakeStreams) UplinkBacklog(string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.backlog
+}
+
+func (s *fakeStreams) AttestsInput(operator string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attests[operator] && !s.disconnected[operator]
 }
 
 func (s *fakeStreams) InlineInputMax(operator string) uint64 {

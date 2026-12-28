@@ -65,6 +65,8 @@ type frameStream struct {
 	bidi bidiStream
 	// inlineMax is the Cortex's declared inline offer input bound (0: none declared).
 	inlineMax uint64
+	// attests is whether the Cortex declared input attestation.
+	attests bool
 	// setWriteDeadline is the response's write deadline; nil when the response has none.
 	setWriteDeadline func(time.Time) error
 }
@@ -91,6 +93,14 @@ func (f frameStream) Send(frame *nexusv1.DispatchStreamFrameV1) error {
 // InlineInputMaxBytes implements dispatchstream.InlineInputDeclarer.
 func (f frameStream) InlineInputMaxBytes() uint64 { return f.inlineMax }
 
+// AttestsInput implements dispatchstream.InputAttestationDeclarer.
+func (f frameStream) AttestsInput() bool { return f.attests }
+
+// responseHeaders is the part of connect.BidiStream that sets the response headers.
+type responseHeaders interface {
+	ResponseHeader() http.Header
+}
+
 // requestHeaders is the part of connect.BidiStream that exposes the call's request headers.
 type requestHeaders interface {
 	RequestHeader() http.Header
@@ -102,6 +112,12 @@ func serveDispatchStream(ctx context.Context, server dispatchStreamServer, bidi 
 		// The Cortex declares on the call, outside every strictly decoded message, that it takes
 		// DispatchOfferV1.inline_input; a Cortex built before the field sends no such header.
 		stream.inlineMax = dispatch.ParseInlineInputCapability(rh.RequestHeader().Get(dispatch.InlineInputCapabilityHeader))
+		// Input attestation needs both sides: it is on only when the Cortex declared it and can be
+		// told that this Builder does too.
+		if resp, ok := bidi.(responseHeaders); ok && rh.RequestHeader().Get(dispatch.InputAttestationCapabilityHeader) == dispatch.InputAttestationCapabilityValue {
+			stream.attests = true
+			resp.ResponseHeader().Set(dispatch.InputAttestationCapabilityHeader, dispatch.InputAttestationCapabilityValue)
+		}
 	}
 	if rc, ok := ctx.Value(responseControllerKey{}).(*http.ResponseController); ok && rc.SetWriteDeadline(time.Time{}) == nil {
 		stream.setWriteDeadline = rc.SetWriteDeadline

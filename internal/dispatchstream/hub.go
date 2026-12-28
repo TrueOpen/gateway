@@ -48,6 +48,14 @@ type InlineInputDeclarer interface {
 	InlineInputMaxBytes() uint64
 }
 
+// InputAttestationDeclarer is implemented by a FrameStream whose Cortex declared, when it opened the
+// stream, that it decodes the input attestation fields of a ticket and may use them in its answers
+// (wire dispatch.InputAttestationCapabilityHeader). An offer whose ticket carries them never goes to
+// a stream that did not declare it: a Cortex built before the fields refuses it in its strict decoder.
+type InputAttestationDeclarer interface {
+	AttestsInput() bool
+}
+
 var (
 	// ErrBindingInvalid refuses a stream whose first frame is not a valid binding: a missing or
 	// malformed binding, another chain or Builder, a nonce or signature that does not match the
@@ -78,6 +86,9 @@ var (
 	// (it reconnected between the reservation and the send, or has no stream). The offer is
 	// dropped, not kept for replay; the caller treats its ticket as never delivered.
 	ErrInlineUndeclared = errors.New("cortex dispatch stream did not declare the offer's inline input")
+	// ErrAttestationUndeclared is ErrInlineUndeclared for an offer whose ticket carries the input
+	// attestation fields and a stream that did not declare them.
+	ErrAttestationUndeclared = errors.New("cortex dispatch stream did not declare input attestation")
 )
 
 // Default stream timing and retention. They are deployment choices, not protocol parameters.
@@ -169,6 +180,9 @@ type DispatchSink interface {
 	HandleDispatchAccept(ctx context.Context, from Origin, m *taskv1.DispatchAcceptV1) error
 	HandleDispatchReject(ctx context.Context, from Origin, m *taskv1.DispatchRejectV1) error
 	HandleDispatchInputRequest(ctx context.Context, from Origin, m *nexusv1.DispatchInputRequestV1) error
+	// HandleDispatchInputPending takes operator's notice that the input of a ticket has not reached
+	// it yet. The notice is unsigned and answers nothing: the ticket stays out.
+	HandleDispatchInputPending(ctx context.Context, operator string, m *nexusv1.DispatchInputPendingV1) error
 }
 
 // VerifierSink takes verified Verifier messages; the coordinator implements it.

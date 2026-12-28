@@ -61,6 +61,9 @@ type session struct {
 	// inlineMax is the largest DispatchOfferV1.inline_input the Cortex declared it takes when it
 	// opened this stream; 0 when it declared none (InlineInputDeclarer).
 	inlineMax uint64
+	// attests is whether the Cortex declared input attestation when it opened this stream
+	// (InputAttestationDeclarer).
+	attests bool
 
 	done    chan struct{}
 	endOnce sync.Once
@@ -268,6 +271,9 @@ func (h *Hub) bind(binding *nexusv1.DispatchStreamBindingV1, stream FrameStream)
 	if declared, ok := stream.(InlineInputDeclarer); ok {
 		s.inlineMax = declared.InlineInputMaxBytes()
 	}
+	if declared, ok := stream.(InputAttestationDeclarer); ok {
+		s.attests = declared.AttestsInput()
+	}
 	old := h.sessions[operator]
 	h.sessions[operator] = s
 	err := h.replayLocked(s)
@@ -284,7 +290,8 @@ func (h *Hub) bind(binding *nexusv1.DispatchStreamBindingV1, stream FrameStream)
 		}
 		return nil, err
 	}
-	h.log.Info("cortex dispatch stream bound", "operator", operator, "replaced", old != nil, "inline_input_max_bytes", s.inlineMax)
+	h.log.Info("cortex dispatch stream bound", "operator", operator, "replaced", old != nil, "inline_input_max_bytes", s.inlineMax,
+		"input_attestation", s.attests)
 	h.notify(operator, true)
 	return s, nil
 }
@@ -366,7 +373,13 @@ func (h *Hub) handleFrame(ctx context.Context, s *session, frame *nexusv1.Dispat
 	if cursor != s.lastUplink+1 {
 		return fmt.Errorf("%w: business frame cursor %d, want %d", ErrProtocol, cursor, s.lastUplink+1)
 	}
-	if err := h.handleUplink(ctx, s.operator, frame); err != nil {
+	var err error
+	if m, ok := frame.GetMessage().(*nexusv1.DispatchStreamFrameV1_InputPending); ok && s.attests {
+		err = h.handleInputPending(ctx, s.operator, m.InputPending)
+	} else {
+		err = h.handleUplink(ctx, s.operator, frame)
+	}
+	if err != nil {
 		if errors.Is(err, ErrTransient) || errors.Is(err, ErrProtocol) {
 			return err
 		}

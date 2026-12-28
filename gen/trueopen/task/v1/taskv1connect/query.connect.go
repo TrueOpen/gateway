@@ -174,6 +174,9 @@ const (
 	QueryQuotaOverchargeProcedure = "/task.v1.Query/QuotaOvercharge"
 	// QueryPenaltyHoldCountProcedure is the fully-qualified name of the Query's PenaltyHoldCount RPC.
 	QueryPenaltyHoldCountProcedure = "/task.v1.Query/PenaltyHoldCount"
+	// QueryGatewayReceiptCountsProcedure is the fully-qualified name of the Query's
+	// GatewayReceiptCounts RPC.
+	QueryGatewayReceiptCountsProcedure = "/task.v1.Query/GatewayReceiptCounts"
 )
 
 // QueryClient is a client for the task.v1.Query service.
@@ -317,6 +320,9 @@ type QueryClient interface {
 	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
 	// PenaltyHoldCount returns how many holds of an account ran out undecided.
 	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
+	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+	// the chain, by settlement period in ascending order.
+	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
 }
 
 // NewQueryClient constructs a client for the task.v1.Query service. By default, it uses the Connect
@@ -696,6 +702,12 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
 			connect.WithClientOptions(opts...),
 		),
+		gatewayReceiptCounts: connect.NewClient[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse](
+			httpClient,
+			baseURL+QueryGatewayReceiptCountsProcedure,
+			connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -762,6 +774,7 @@ type queryClient struct {
 	gatewayStanding                     *connect.Client[v1.QueryGatewayStandingRequest, v1.QueryGatewayStandingResponse]
 	quotaOvercharge                     *connect.Client[v1.QueryQuotaOverchargeRequest, v1.QueryQuotaOverchargeResponse]
 	penaltyHoldCount                    *connect.Client[v1.QueryPenaltyHoldCountRequest, v1.QueryPenaltyHoldCountResponse]
+	gatewayReceiptCounts                *connect.Client[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse]
 }
 
 // Params calls task.v1.Query.Params.
@@ -1069,6 +1082,11 @@ func (c *queryClient) PenaltyHoldCount(ctx context.Context, req *connect.Request
 	return c.penaltyHoldCount.CallUnary(ctx, req)
 }
 
+// GatewayReceiptCounts calls task.v1.Query.GatewayReceiptCounts.
+func (c *queryClient) GatewayReceiptCounts(ctx context.Context, req *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
+	return c.gatewayReceiptCounts.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the task.v1.Query service.
 type QueryHandler interface {
 	// Params returns Task parameters.
@@ -1210,6 +1228,9 @@ type QueryHandler interface {
 	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
 	// PenaltyHoldCount returns how many holds of an account ran out undecided.
 	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
+	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+	// the chain, by settlement period in ascending order.
+	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1585,6 +1606,12 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryGatewayReceiptCountsHandler := connect.NewUnaryHandler(
+		QueryGatewayReceiptCountsProcedure,
+		svc.GatewayReceiptCounts,
+		connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1709,6 +1736,8 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryQuotaOverchargeHandler.ServeHTTP(w, r)
 		case QueryPenaltyHoldCountProcedure:
 			queryPenaltyHoldCountHandler.ServeHTTP(w, r)
+		case QueryGatewayReceiptCountsProcedure:
+			queryGatewayReceiptCountsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1960,4 +1989,8 @@ func (UnimplementedQueryHandler) QuotaOvercharge(context.Context, *connect.Reque
 
 func (UnimplementedQueryHandler) PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.PenaltyHoldCount is not implemented"))
+}
+
+func (UnimplementedQueryHandler) GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayReceiptCounts is not implemented"))
 }

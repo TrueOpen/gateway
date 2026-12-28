@@ -823,8 +823,11 @@ type BootstrapSlot struct {
 	Amount  *v1.Amount             `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount,omitempty"`
 	// UTC day the slot returns to the pool. The return waits until the holder has
 	// no unfinished order or check.
-	ExpiryDay     uint64 `protobuf:"varint,4,opt,name=expiry_day,json=expiryDay,proto3" json:"expiry_day,omitempty"`
-	AllocationId  uint64 `protobuf:"varint,5,opt,name=allocation_id,json=allocationId,proto3" json:"allocation_id,omitempty"`
+	ExpiryDay    uint64 `protobuf:"varint,4,opt,name=expiry_day,json=expiryDay,proto3" json:"expiry_day,omitempty"`
+	AllocationId uint64 `protobuf:"varint,5,opt,name=allocation_id,json=allocationId,proto3" json:"allocation_id,omitempty"`
+	// Cards of the holder that were verified when funds were last allocated, in the GPU
+	// role; zero reads as one.
+	VerifiedCards uint32 `protobuf:"varint,6,opt,name=verified_cards,json=verifiedCards,proto3" json:"verified_cards,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -890,6 +893,13 @@ func (x *BootstrapSlot) GetExpiryDay() uint64 {
 func (x *BootstrapSlot) GetAllocationId() uint64 {
 	if x != nil {
 		return x.AllocationId
+	}
+	return 0
+}
+
+func (x *BootstrapSlot) GetVerifiedCards() uint32 {
+	if x != nil {
+		return x.VerifiedCards
 	}
 	return 0
 }
@@ -1663,9 +1673,12 @@ type ValidatorStake struct {
 	// Own stake on its way out, ascending by id.
 	Unbonding []*UnbondingEntry `protobuf:"bytes,9,rep,name=unbonding,proto3" json:"unbonding,omitempty"`
 	// Set once the validator left the active set in an orderly exit.
-	Exited        bool `protobuf:"varint,10,opt,name=exited,proto3" json:"exited,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Exited bool `protobuf:"varint,10,opt,name=exited,proto3" json:"exited,omitempty"`
+	// Set by the validator: it takes no new delegation. What is delegated stays, and
+	// earns and leaves as before.
+	DelegationClosed bool `protobuf:"varint,11,opt,name=delegation_closed,json=delegationClosed,proto3" json:"delegation_closed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ValidatorStake) Reset() {
@@ -1764,6 +1777,13 @@ func (x *ValidatorStake) GetUnbonding() []*UnbondingEntry {
 func (x *ValidatorStake) GetExited() bool {
 	if x != nil {
 		return x.Exited
+	}
+	return false
+}
+
+func (x *ValidatorStake) GetDelegationClosed() bool {
+	if x != nil {
+		return x.DelegationClosed
 	}
 	return false
 }
@@ -2525,14 +2545,15 @@ const file_stakebook_v1_stakebook_proto_rawDesc = "" +
 	"\rPayerProposal\x12'\n" +
 	"\x0fchannel_address\x18\x01 \x01(\tR\x0echannelAddress\x12#\n" +
 	"\rpayer_address\x18\x02 \x01(\tR\fpayerAddress\x12'\n" +
-	"\x0fproposed_height\x18\x03 \x01(\x04R\x0eproposedHeight\"\xc5\x01\n" +
+	"\x0fproposed_height\x18\x03 \x01(\x04R\x0eproposedHeight\"\xec\x01\n" +
 	"\rBootstrapSlot\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12+\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x17.stakebook.v1.StakeRoleR\x04role\x12)\n" +
 	"\x06amount\x18\x03 \x01(\v2\x11.shared.v1.AmountR\x06amount\x12\x1d\n" +
 	"\n" +
 	"expiry_day\x18\x04 \x01(\x04R\texpiryDay\x12#\n" +
-	"\rallocation_id\x18\x05 \x01(\x04R\fallocationId\"\x9d\x01\n" +
+	"\rallocation_id\x18\x05 \x01(\x04R\fallocationId\x12%\n" +
+	"\x0everified_cards\x18\x06 \x01(\rR\rverifiedCards\"\x9d\x01\n" +
 	"\x12BootstrapRoleUsage\x12+\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x17.stakebook.v1.StakeRoleR\x04role\x12/\n" +
 	"\tallocated\x18\x02 \x01(\v2\x11.shared.v1.AmountR\tallocated\x12)\n" +
@@ -2599,7 +2620,7 @@ const file_stakebook_v1_stakebook_proto_rawDesc = "" +
 	"\rOperatorFloor\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12+\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x17.stakebook.v1.StakeRoleR\x04role\x12)\n" +
-	"\x06amount\x18\x03 \x01(\v2\x11.shared.v1.AmountR\x06amount\"\xef\x03\n" +
+	"\x06amount\x18\x03 \x01(\v2\x11.shared.v1.AmountR\x06amount\"\x9c\x04\n" +
 	"\x0eValidatorStake\x12+\n" +
 	"\x11validator_address\x18\x01 \x01(\tR\x10validatorAddress\x12.\n" +
 	"\tself_real\x18\x02 \x01(\v2\x11.shared.v1.AmountR\bselfReal\x128\n" +
@@ -2611,7 +2632,8 @@ const file_stakebook_v1_stakebook_proto_rawDesc = "" +
 	"\x17pending_commission_time\x18\b \x01(\x04R\x15pendingCommissionTime\x12:\n" +
 	"\tunbonding\x18\t \x03(\v2\x1c.stakebook.v1.UnbondingEntryR\tunbonding\x12\x16\n" +
 	"\x06exited\x18\n" +
-	" \x01(\bR\x06exited\"~\n" +
+	" \x01(\bR\x06exited\x12+\n" +
+	"\x11delegation_closed\x18\v \x01(\bR\x10delegationClosed\"~\n" +
 	"\n" +
 	"Delegation\x12+\n" +
 	"\x11delegator_address\x18\x01 \x01(\tR\x10delegatorAddress\x12+\n" +

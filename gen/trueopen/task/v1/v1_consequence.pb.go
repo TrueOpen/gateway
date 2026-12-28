@@ -1763,7 +1763,11 @@ type PendingCheatEffectState struct {
 	LockReleased bool `protobuf:"varint,32,opt,name=lock_released,json=lockReleased,proto3" json:"lock_released,omitempty"`
 	// UTC day whose reward the fault costs; zero when it is not known, and then no
 	// reward is taken. Only for the kinds 3-5.
-	RewardDay     uint64 `protobuf:"varint,33,opt,name=reward_day,json=rewardDay,proto3" json:"reward_day,omitempty"`
+	RewardDay uint64 `protobuf:"varint,33,opt,name=reward_day,json=rewardDay,proto3" json:"reward_day,omitempty"`
+	// A height the act is not older than, zero when it is not known. Two effects of one
+	// step belong to the same offence when the act of the later one is not later than
+	// the confirmation of the earlier one. The bond pays for an offence once.
+	ActHeight     uint64 `protobuf:"varint,34,opt,name=act_height,json=actHeight,proto3" json:"act_height,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2018,6 +2022,13 @@ func (x *PendingCheatEffectState) GetLockReleased() bool {
 func (x *PendingCheatEffectState) GetRewardDay() uint64 {
 	if x != nil {
 		return x.RewardDay
+	}
+	return 0
+}
+
+func (x *PendingCheatEffectState) GetActHeight() uint64 {
+	if x != nil {
+		return x.ActHeight
 	}
 	return 0
 }
@@ -4839,7 +4850,7 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\x12watch_sample_count\x18\x06 \x01(\rR\x10watchSampleCount\x12&\n" +
 	"\x0fwatch_bad_count\x18\a \x01(\rR\rwatchBadCount\x122\n" +
 	"\x15forced_pass_unclaimed\x18\b \x01(\rR\x13forcedPassUnclaimed\x12,\n" +
-	"\x12batch_start_height\x18\t \x01(\x04R\x10batchStartHeight\"\xa7\n" +
+	"\x12batch_start_height\x18\t \x01(\x04R\x10batchStartHeight\"\xc6\n" +
 	"\n" +
 	"\x17PendingCheatEffectState\x12\x1b\n" +
 	"\teffect_id\x18\x01 \x01(\x04R\beffectId\x12\x16\n" +
@@ -4879,7 +4890,9 @@ const file_task_v1_v1_consequence_proto_rawDesc = "" +
 	"\flock_reduced\x18\x1f \x01(\bR\vlockReduced\x12#\n" +
 	"\rlock_released\x18  \x01(\bR\flockReleased\x12\x1d\n" +
 	"\n" +
-	"reward_day\x18! \x01(\x04R\trewardDay\"X\n" +
+	"reward_day\x18! \x01(\x04R\trewardDay\x12\x1d\n" +
+	"\n" +
+	"act_height\x18\" \x01(\x04R\tactHeight\"X\n" +
 	"\x1aV1PenaltySummaryPruneState\x12\x1d\n" +
 	"\n" +
 	"due_height\x18\x01 \x01(\x04R\tdueHeight\x12\x1b\n" +

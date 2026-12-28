@@ -33,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TrueOpen/wire/dispatch"
 	"google.golang.org/protobuf/proto"
 
 	nexusv1 "github.com/TrueOpen/nexus/gen/trueopen/nexus/v1"
@@ -109,22 +110,25 @@ type Params struct {
 	FullWalkHeight uint64
 	// DrawFaultHeight is gateway_fault_draw_height of the stakebook module, 0 while none is set.
 	DrawFaultHeight uint64
+	// InputAttestation is input_attestation_schedule, empty while it is not used.
+	InputAttestation []dispatch.InputAttestationRow
 }
 
 // ParamsFromChain takes the walk's params from task params dispatch and weights.
-func ParamsFromChain(dispatch *taskv1.DispatchParamsV1, weights *taskv1.CandidateWeightParamsV1) (Params, error) {
-	p := Params{
-		MaxSkips:        dispatch.GetMaxSkips(),
-		Sticky:          dispatchdraw.StickyParams{MaxOrders: dispatch.GetStickyMaxOrders(), WindowBlocks: dispatch.GetStickyWindowBlocks()},
-		MaxRosterBytes:  dispatch.GetMaxDispatchRosterBytes(),
-		MaxDrawAttempts: weights.GetMaxWeightedDrawAttemptsPerSelection(),
-		FullWalkHeight:  dispatch.GetFullWalkHeight(),
+func ParamsFromChain(p *taskv1.DispatchParamsV1, weights *taskv1.CandidateWeightParamsV1) (Params, error) {
+	out := Params{
+		MaxSkips:         p.GetMaxSkips(),
+		Sticky:           dispatchdraw.StickyParams{MaxOrders: p.GetStickyMaxOrders(), WindowBlocks: p.GetStickyWindowBlocks()},
+		MaxRosterBytes:   p.GetMaxDispatchRosterBytes(),
+		MaxDrawAttempts:  weights.GetMaxWeightedDrawAttemptsPerSelection(),
+		FullWalkHeight:   p.GetFullWalkHeight(),
+		InputAttestation: attestationRows(p),
 	}
-	if p.MaxRosterBytes == 0 || p.MaxDrawAttempts == 0 {
+	if out.MaxRosterBytes == 0 || out.MaxDrawAttempts == 0 {
 		return Params{}, fmt.Errorf("dispatch params: max_dispatch_roster_bytes %d and max_weighted_draw_attempts_per_selection %d must be set",
-			p.MaxRosterBytes, p.MaxDrawAttempts)
+			out.MaxRosterBytes, out.MaxDrawAttempts)
 	}
-	return p, nil
+	return out, nil
 }
 
 // Streams is the Cortex stream hub the dispatcher offers tickets and input through.
@@ -558,7 +562,7 @@ func (d *Dispatcher) draining() bool { return d.cfg.Draining != nil && d.cfg.Dra
 
 // SetParams replaces the walk's params after a params change on chain.
 func (d *Dispatcher) SetParams(p Params) {
-	d.params.Store(&p)
+	d.warnAttestationRows(d.params.Swap(&p), &p)
 	if p.DrawFaultHeight != 0 && !d.followDraw.Swap(true) {
 		for _, name := range d.cfg.Dispatch.OffDrawSwitches() {
 			d.log.Error("switch turned off: the chain announced a height from which a changed order of Workers is penalized",
@@ -762,7 +766,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 			st.InputRefusals, st.InputRefusers, st.HeldRefusers = 0, nil, nil
 		}
 		st.TaskID, st.TaskHash, st.SignedOrder = o.TaskID, o.TaskHash, o.SignedOrder
-		st.InputTokens = o.InputTokensAttestation
+		st.InputTokens, st.ClientAttests = o.InputTokensAttestation, o.ReadsInputAttestation
 		st.Phase, st.FailReason, st.NewRound, st.Resent = phaseDispatching, "", true, true
 		st.Accept, st.AcceptDigest, st.Record = nil, nil, nil
 		if st.WalkFromStart = d.walkFromStart(signed.GetOrder()); st.WalkFromStart && !st.stakeless() {
@@ -786,6 +790,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, o types.Order) error {
 		st := &orderState{
 			SessionID: o.SessionID, Sequence: o.OrderSequence, TaskID: o.TaskID, TaskHash: o.TaskHash,
 			SignedOrder: o.SignedOrder, InputTokens: o.InputTokensAttestation, Phase: phaseDispatching, Windows: windows,
+			ClientAttests: o.ReadsInputAttestation,
 			WalkFromStart: d.walkFromStart(signed.GetOrder()),
 		}
 		if err := saveStateDeferred(d.cfg.Store, st); err != nil {
@@ -847,6 +852,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 		return fmt.Errorf("probe order: signed order does not decode")
 	}
 	esh := signed.GetOrder().GetEarliestSubmitHeight()
+	if err := d.probeAttestationRow(ctx, o.SessionID, signed.GetOrder()); err != nil {
+		return err
+	}
 	var rotation *handraise.RotationPendingError
 	var revoked *servicekey.RevokedError
 	switch err := d.cfg.Keys.CheckBuilderKey(ctx); {
