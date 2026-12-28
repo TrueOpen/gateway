@@ -105,15 +105,16 @@ func registerV1Receipts(w *v1Wiring) error {
 		return c, ok
 	}, *eff.UnknownEnvPausesModel)
 	deps := v1receipt.Deps{
-		Log:     w.log,
-		Store:   w.store,
-		Chain:   v1receipt.NewChain(chaincli.NewTaskQueryClient(w.cfg.Chain), w.taskChain, txq),
-		Submit:  sub,
-		Force:   w.coord.ForceAudit().ShouldForce,
-		Ops:     v1receipt.NewOpsForce(w.cfg.V1.OpsForce, w.cfg.DataDir, w.log),
-		Coord:   w.coord,
-		Pauses:  pauses,
-		Metrics: w.metrics,
+		Log:      w.log,
+		Operator: w.selfAddr,
+		Store:    w.store,
+		Chain:    v1receipt.NewChain(chaincli.NewTaskQueryClient(w.cfg.Chain), w.taskChain, txq),
+		Submit:   sub,
+		Force:    w.coord.ForceAudit().ShouldForce,
+		Ops:      v1receipt.NewOpsForce(w.cfg.V1.OpsForce, w.cfg.DataDir, w.log),
+		Coord:    w.coord,
+		Pauses:   pauses,
+		Metrics:  w.metrics,
 		// CHAINFIX1 (node 800312f): the (Worker, model) environment class and the pauses in force;
 		// a chain without them answers Unimplemented and the event-fed set stays as it was.
 		Envs: v1receipt.NewEnvSource(chaincli.NewTaskQueryClient(w.cfg.Chain)),
@@ -123,6 +124,9 @@ func registerV1Receipts(w *v1Wiring) error {
 	}
 	if w.billing != nil {
 		deps.Outcomes = w.billing
+	}
+	if w.outputs != nil {
+		deps.Outputs = w.outputs
 	}
 	if w.orderPath != nil && w.orderPath.BillingTracker != nil {
 		deps.Tracker = w.orderPath.BillingTracker

@@ -122,7 +122,9 @@ type DispatchConfig struct {
 	// cover the order; otherwise the member's ticket times out unsent. The chain enforces the same
 	// at record time, so the check only keeps orders from being accepted that could not be
 	// recorded. 0 turns the check off. A chain that does not serve the query, or that has the
-	// quota switched off, changes nothing either way.
+	// quota switched off, changes nothing either way. While the chain does not answer, the last
+	// figure and the Worker's last bond are used for up to 10 blocks (in time, 10 of
+	// chain.tx_confirm.block_interval); then the Worker gets no ticket until the chain answers.
 	WorkerQuotaRefreshMs uint64 `yaml:"worker_quota_refresh_ms"`
 	// HandraiseIssuedHeightToleranceBlocks is how far above this Builder's chain height a standing
 	// handraise's issued_height may be: a Cortex that follows the chain more closely is not

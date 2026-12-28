@@ -1,6 +1,7 @@
 package v1receipt
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,6 +38,7 @@ type fakeChain struct {
 	txs       map[string]chaincli.TxResult
 	pending   []pendingTx
 	tasks     map[string]TaskFacts
+	recorders map[string]string
 	attestErr error
 	// rejectTask refuses the entry of these tasks (REJECTED in the response).
 	rejectTask map[string]bool
@@ -65,7 +67,14 @@ type chainTask struct {
 	opsForce    bool
 	fromBuilder bool // the receipt itself came in a Builder batch
 	evidence    []*taskv1.EvidenceCommitmentV1
+	outputHash  []byte
 	attestCount int
+	// waiting: the receipt waits until height due for a check that states the output is held.
+	waiting bool
+	due     uint64
+	lapsed  bool
+	// delivery is the statement of the last attestation the chain saw.
+	delivery taskv1.ReceiptDeliveryCheckV1
 }
 
 type pendingTx struct {
@@ -107,8 +116,15 @@ func (c *fakeChain) BillingAttestation(_ context.Context, taskID string) (*taskv
 	if !ok {
 		return nil, fmt.Errorf("x: %w", chaincli.ErrNotFound)
 	}
-	return &taskv1.QueryTaskBillingAttestationResponse{BillingCheckStatus: t.status, HasBuilderBillingAttestation: t.attested,
-		BuilderAttestedBillingUnits: t.fields.Units, BillingAnomalyClass: t.fields.Class}, nil
+	resp := &taskv1.QueryTaskBillingAttestationResponse{BillingCheckStatus: t.status, HasBuilderBillingAttestation: t.attested,
+		BuilderAttestedBillingUnits: t.fields.Units, BillingAnomalyClass: t.fields.Class}
+	if t.waiting {
+		resp.CheckDueHeight, resp.ReceiptConfirmation = t.due, taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_PENDING
+	}
+	if t.lapsed {
+		resp.ReceiptConfirmation = taskv1.ReceiptConfirmationV1_RECEIPT_CONFIRMATION_V1_LAPSED
+	}
+	return resp, nil
 }
 
 func (c *fakeChain) InferReceipt(_ context.Context, taskID string) (*taskv1.InferReceiptState, error) {
@@ -119,7 +135,13 @@ func (c *fakeChain) InferReceipt(_ context.Context, taskID string) (*taskv1.Infe
 	if !ok {
 		return nil, fmt.Errorf("x: %w", chaincli.ErrNotFound)
 	}
-	return &taskv1.InferReceiptState{InferReceiptHash: []byte("h"), GeneratedTokenCount: t.units, RequiredEvidenceCommitments: t.evidence}, nil
+	return &taskv1.InferReceiptState{InferReceiptHash: []byte("h"), GeneratedTokenCount: t.units, RequiredEvidenceCommitments: t.evidence, OutputHash: t.outputHash}, nil
+}
+
+func (c *fakeChain) RecordingBuilder(_ context.Context, taskID string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recorders[taskID], nil
 }
 
 func (c *fakeChain) Task(_ context.Context, taskID string) (TaskFacts, error) {
@@ -209,6 +231,9 @@ func (c *fakeChain) applyEntry(e *taskv1.BatchReceiptEntryV1) sharedv1.MutationS
 		if t.attested {
 			return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_NOOP
 		}
+		if t.waiting {
+			return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
+		}
 		t.attested, t.fields, t.opsForce = true, f, e.GetOpsForceAudit()
 		t.attestCount++
 		if t.status == taskv1.BillingCheckStatusV1_BILLING_CHECK_STATUS_V1_UNCHECKED_SLOW {
@@ -233,7 +258,11 @@ func (c *fakeChain) applyAttest(it *taskv1.SlowReceiptAttestationV1) sharedv1.Mu
 	if c.rejectAttest[id] || (c.rejectChecked[id] && !isFallback(fieldsOfEntry(it.GetBillingStatus(), it.GetAttestedBillingUnits(), it.GetBillingAnomalyClass(), it.GetAttestedBillingDigest()))) {
 		return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
 	}
-	t.attested = true
+	t.delivery = it.GetDeliveryCheck()
+	if t.waiting && t.delivery != taskv1.ReceiptDeliveryCheckV1_RECEIPT_DELIVERY_CHECK_V1_OUTPUT_HELD {
+		return sharedv1.MutationStatusV1_MUTATION_STATUS_V1_REJECTED
+	}
+	t.attested, t.waiting = true, false
 	t.attestCount++
 	t.fields = fieldsOfEntry(it.GetBillingStatus(), it.GetAttestedBillingUnits(), it.GetBillingAnomalyClass(), it.GetAttestedBillingDigest())
 	t.opsForce = it.GetOpsForceAudit()
@@ -434,6 +463,36 @@ func (o *fakeOutcomes) set(taskID string, v billingcheck.TaskBillingOutcome) {
 	o.mu.Unlock()
 }
 
+// fakeOutputs is the task data store: the output hash held per task.
+type fakeOutputs struct {
+	mu   sync.Mutex
+	held map[string][]byte
+	err  error
+}
+
+func (o *fakeOutputs) hold(taskID string, hash []byte) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.held[taskID] = hash
+}
+
+func (o *fakeOutputs) HoldsDiffusionOutput(_ context.Context, _, taskID string, outputHash []byte) (bool, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.err != nil {
+		return false, o.err
+	}
+	h, ok := o.held[taskID]
+	return ok && bytes.Equal(h, outputHash), nil
+}
+
+func (o *fakeOutputs) HoldsWholeOutput(ctx context.Context, sessionID, taskID string, outputHash []byte) (bool, error) {
+	if sessionID == "" {
+		return false, nil
+	}
+	return o.HoldsDiffusionOutput(ctx, sessionID, taskID, outputHash)
+}
+
 type harness struct {
 	t     *testing.T
 	store kv.Store
@@ -441,9 +500,12 @@ type harness struct {
 	sub   *fakeSubmitter
 	coord *fakeCoord
 	out   *fakeOutcomes
+	files *fakeOutputs
 	svc   *Service
 	cfg   Config
 }
+
+const selfBuilder = "trueopen1self"
 
 func newHarness(t *testing.T, store kv.Store) *harness {
 	t.Helper()
@@ -452,14 +514,15 @@ func newHarness(t *testing.T, store kv.Store) *harness {
 	}
 	chain := newFakeChain()
 	h := &harness{t: t, store: store, chain: chain, sub: newFakeSubmitter(chain), coord: newFakeCoord(),
-		out: &fakeOutcomes{byTask: map[string]billingcheck.TaskBillingOutcome{}},
-		cfg: Config{BatchInterval: 200 * time.Millisecond, OutcomeWait: 300 * time.Millisecond, Tick: 5 * time.Millisecond, HeightPoll: 5 * time.Millisecond}}
+		out:   &fakeOutcomes{byTask: map[string]billingcheck.TaskBillingOutcome{}},
+		files: &fakeOutputs{held: map[string][]byte{}},
+		cfg:   Config{BatchInterval: 200 * time.Millisecond, OutcomeWait: 300 * time.Millisecond, Tick: 5 * time.Millisecond, HeightPoll: 5 * time.Millisecond}}
 	return h
 }
 
 func (h *harness) start() {
 	h.t.Helper()
-	h.svc = New(h.cfg, Deps{Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Coord: h.coord,
+	h.svc = New(h.cfg, Deps{Operator: selfBuilder, Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Outputs: h.files, Coord: h.coord,
 		Pauses: NewPauseSet(nil, true)})
 	if err := h.svc.Start(context.Background()); err != nil {
 		h.t.Fatal(err)

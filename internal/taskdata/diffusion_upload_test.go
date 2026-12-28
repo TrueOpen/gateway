@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -412,6 +413,46 @@ func TestDiffusionPreRecordUploadHoldPromoteAndRetry(t *testing.T) {
 	}
 	if confirm.RetentionUntilHeight != env.fx.authority.height+50 || len(confirm.Signature) == 0 {
 		t.Fatalf("unexpected storage confirmation: %+v", confirm)
+	}
+	outputHash, err := hex.DecodeString(meta.Key.ContentHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held, err := env.service.HoldsDiffusionOutput(ctx, meta.Key.SessionID, meta.Key.TaskID, outputHash); err != nil || !held {
+		t.Fatalf("HoldsDiffusionOutput of a stored file = %v, %v", held, err)
+	}
+	whole := func() (bool, error) {
+		return env.service.HoldsWholeOutput(ctx, meta.Key.SessionID, meta.Key.TaskID, outputHash)
+	}
+	if held, err := whole(); err != nil || !held {
+		t.Fatalf("HoldsWholeOutput of a stored file = %v, %v", held, err)
+	}
+	record, found, err := env.service.store.metadataRecord(objectKeyString(meta.Key))
+	if err != nil || !found {
+		t.Fatalf("metadata record: %v, %v", found, err)
+	}
+	blob := env.service.store.blobPath(record.BlobHash)
+	if err := os.WriteFile(blob, payload[:len(payload)-1], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := whole(); err != nil || held {
+		t.Fatalf("HoldsWholeOutput of a short file = %v, %v", held, err)
+	}
+	if err := os.Remove(blob); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := whole(); err == nil || held {
+		t.Fatalf("HoldsWholeOutput after its blob is gone = %v, %v", held, err)
+	}
+	if err := os.WriteFile(blob, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outputHash[0] ^= 1
+	if held, err := whole(); err != nil || held {
+		t.Fatalf("HoldsWholeOutput of another hash = %v, %v", held, err)
+	}
+	if held, err := env.service.HoldsDiffusionOutput(ctx, meta.Key.SessionID, meta.Key.TaskID, outputHash); err != nil || held {
+		t.Fatalf("HoldsDiffusionOutput of another hash = %v, %v", held, err)
 	}
 
 	// Exact retry must return the same persisted confirmation without re-signing, even if height advances.

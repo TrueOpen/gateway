@@ -109,9 +109,10 @@ func TestSkipSummaryNamesTheChainRuleThatSkippedAMember(t *testing.T) {
 	// without a reason counts as unreachable.
 	plain := &orderState{Rounds: []roundState{{Attempts: []attemptState{
 		{Outcome: outcomeTimeout, Sent: true}, {Outcome: outcomeTimeout}, {Outcome: outcomeTimeout, Skip: opsmetrics.SkipUnreachable},
-		{Outcome: outcomeTimeout, Skip: opsmetrics.SkipWorkerQuota}, {Outcome: outcomeRejected, Sent: true},
+		{Outcome: outcomeTimeout, Skip: opsmetrics.SkipWorkerQuota}, {Outcome: outcomeTimeout, Skip: opsmetrics.SkipWorkerQuotaUnknown},
+		{Outcome: outcomeRejected, Sent: true},
 	}}}}
-	if got, want := plain.skipSummary(), "attempts: 1 timed out, 2 unreachable, 1 rejected, 1 without order quota"; got != want {
+	if got, want := plain.skipSummary(), "attempts: 1 timed out, 2 unreachable, 1 rejected, 1 without order quota, 1 with an order quota the chain did not answer"; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 }

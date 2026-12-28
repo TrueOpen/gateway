@@ -3,6 +3,7 @@ package v1receipt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -207,6 +208,8 @@ func TestDiffusionReceiptOfAnImageOrderIsVerifiedWithItsWorkUnits(t *testing.T) 
 	h.chain.tasks[id] = TaskFacts{TaskType: sharedv1.TaskType_TASK_TYPE_IMAGE_GENERATION}
 	r := testReceipt(id, 420, 10_000)
 	r.RequiredEvidenceCommitments = []*taskv1.EvidenceCommitmentV1{{EvidenceKind: sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_ANCHOR_OPENING}}
+	r.OutputHash = bytes.Repeat([]byte{0x42}, 32)
+	h.files.hold(id, r.OutputHash)
 	// External path: no task type known locally, the outbox reads it from the chain.
 	if err := h.svc.EnqueueReceipt(coordinator.V1ReceiptItem{SessionID: "s", TaskID: id, Receipt: r, Worker: "w", Primary: true}); err != nil {
 		t.Fatal(err)
@@ -227,6 +230,43 @@ func TestDiffusionReceiptOfAnImageOrderIsVerifiedWithItsWorkUnits(t *testing.T) 
 	h.eventually("tts on chain", true, func() bool { _, ok := h.chainTask(tts); return ok })
 	if ct, _ := h.chainTask(tts); ct.status != pending || ct.fields.Units != 3_250 {
 		t.Fatalf("tts without audio check: %+v", ct)
+	}
+}
+
+// An image receipt is VERIFIED only after the local output check; otherwise it is the fallback,
+// with the receipt's own quantity.
+func TestImageReceiptFieldsFollowTheLocalOutputCheck(t *testing.T) {
+	hash, other := bytes.Repeat([]byte{0x42}, 32), bytes.Repeat([]byte{0x43}, 32)
+	for name, tc := range map[string]struct {
+		held []byte
+		err  error
+		want taskv1.BillingCheckStatusV1
+	}{
+		"held":             {held: hash, want: verified},
+		"no local copy":    {want: pending},
+		"another hash":     {held: other, want: pending},
+		"store unreadable": {held: hash, err: errors.New("read failed"), want: pending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			id := taskIDOf("image-" + name)
+			h.files.err = tc.err
+			if tc.held != nil {
+				h.files.hold(id, tc.held)
+			}
+			h.chain.tasks[id] = TaskFacts{TaskType: sharedv1.TaskType_TASK_TYPE_VIDEO_GENERATION}
+			h.start()
+			r := testReceipt(id, 420, 10_000)
+			r.OutputHash = hash
+			r.RequiredEvidenceCommitments = []*taskv1.EvidenceCommitmentV1{{EvidenceKind: sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_ANCHOR_OPENING}}
+			if err := h.svc.EnqueueReceipt(coordinator.V1ReceiptItem{SessionID: "s", TaskID: id, Receipt: r, Worker: "w", Primary: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.eventually("receipt on chain", true, func() bool { _, ok := h.chainTask(id); return ok })
+			if ct, _ := h.chainTask(id); ct.status != tc.want || ct.fields.Units != 420 || !ct.fromBuilder {
+				t.Fatalf("fields: %+v, want status %v", ct, tc.want)
+			}
+		})
 	}
 }
 
@@ -350,7 +390,8 @@ func TestWholeTransactionFailureIsolatesItsEntries(t *testing.T) {
 	h.chain.failTx = 1
 	h.chain.mu.Unlock()
 	h.chain.mine() // the lead batch fails as a whole
-	h.eventually("lead retried alone and applied", true, func() bool { return h.svc.Stats().Applied == 1 })
+	// NOOP when the old failure was read for the resend: TestAStaleFailureOfTheSameHashCostsOnlyAResend.
+	h.eventually("lead retried alone and applied", true, func() bool { st := h.svc.Stats(); return st.Applied+st.Noop == 1 })
 	if h.svc.Stats().TxFailed == 0 {
 		t.Fatal("tx failure not seen")
 	}
@@ -370,7 +411,7 @@ func TestRejectedEntryWithTheWorkersReceiptOnChainBecomesAnAttestationDebt(t *te
 	h.chain.mine()
 	h.eventually("attested via MsgAttestSlowReceipts", true, func() bool {
 		ct, _ := h.chainTask(id)
-		return ct.attested
+		return ct.attested && h.svc.Stats().Debts == 0
 	})
 	ct, _ := h.chainTask(id)
 	if ct.fields.Units != 21 || ct.status != pending {
@@ -426,6 +467,29 @@ func TestSlowChannelReceiptIsAttestedFromTheFSMNote(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if st := h.svc.Stats(); st.AttestDebtsOpened != 1 {
 		t.Fatalf("stats %+v", st)
+	}
+}
+
+// An attestation of an image receipt already on chain follows the same local output check.
+func TestImageReceiptOnChainIsAttestedByTheLocalOutputCheck(t *testing.T) {
+	hash := bytes.Repeat([]byte{0x42}, 32)
+	for name, want := range map[string]taskv1.BillingCheckStatusV1{"held": verified, "no local copy": pending} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			id := taskIDOf("image-debt-" + name)
+			if want == verified {
+				h.files.hold(id, hash)
+			}
+			h.chain.tasks[id] = TaskFacts{TaskType: sharedv1.TaskType_TASK_TYPE_IMAGE_GENERATION}
+			h.chain.receipts[id] = &chainTask{units: 420, status: uncheckedSlw, outputHash: hash,
+				evidence: []*taskv1.EvidenceCommitmentV1{{EvidenceKind: sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_ANCHOR_OPENING}}}
+			h.start()
+			h.svc.NoteReceiptOnChain(coordinator.V1ReceiptOnChain{SessionID: "s", TaskID: id, Worker: "w", Primary: true, Height: 100})
+			h.eventually("attested", true, func() bool { ct, _ := h.chainTask(id); return ct.attested })
+			if ct, _ := h.chainTask(id); ct.status != want || ct.fields.Units != 420 {
+				t.Fatalf("fields: %+v, want status %v", ct, want)
+			}
+		})
 	}
 }
 

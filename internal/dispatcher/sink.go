@@ -118,6 +118,10 @@ func (d *Dispatcher) HandleDispatchAccept(ctx context.Context, from dispatchstre
 		d.sendLateAcceptRevoke(ctx, a.Operator, a.Hash, revoke)
 		return fmt.Errorf("%w: ticket %x is not out", ErrTicketClosed, a.Hash)
 	}
+	if err := checkInputHeld(ticket, m); err != nil {
+		o.mu.Unlock()
+		return err
+	}
 	timing := d.answerTiming(o, a, true)
 	taken, offers, refusals := o.timing.Attrs(), o.offers, strings.Join(o.refusals, ",")
 	// The accept is judged by when it reached this Builder, not by when the stream loop got to it:
@@ -311,6 +315,12 @@ func (d *Dispatcher) HandleDispatchReject(ctx context.Context, from dispatchstre
 	if reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_UNSPECIFIED || taskv1.DispatchRejectReasonV1_name[int32(reason)] == "" {
 		o.mu.Unlock()
 		return fmt.Errorf("%w: ticket %x invalid reject_reason %d", ErrAnswerInvalid, a.Hash, reason)
+	}
+	if reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INPUT_NOT_RECEIVED {
+		// Only rows this Builder does not dispatch under have it: the ticket stays out until its
+		// deadline.
+		o.mu.Unlock()
+		return fmt.Errorf("%w: ticket %x does not allow reject_reason INPUT_NOT_RECEIVED", ErrAnswerInvalid, a.Hash)
 	}
 	timing := d.answerTiming(o, a, true)
 	prev := cloneState(st)

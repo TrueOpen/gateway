@@ -708,9 +708,11 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		records := coordinator.NewRecordSubmitter(log, taskChain, serviceSG, cfg.Chain, taskSubmitter)
 		coordinator.SetRecordGasCap(records, cfg.Dispatch.RecordGasCap())
 		paramsCtx, cancelParams := context.WithTimeout(context.Background(), 30*time.Second)
+		blockInterval, _ := cfg.Chain.TxConfirm.Effective()
 		orderPath, err = newOrderDispatch(paramsCtx, orderDispatchDeps{
 			ChainID: cfg.Chain.ChainID, BuilderAddress: selfAddr, Config: cfg.Dispatch, InputChunkBytes: cfg.TaskData.ChunkSizeBytes,
-			Signer: serviceRing, Store: store, TaskChain: taskChain, HubChain: registrationChain, Direct: dispatch,
+			BlockInterval: blockInterval,
+			Signer:        serviceRing, Store: store, TaskChain: taskChain, HubChain: registrationChain, Direct: dispatch,
 			Records: records,
 			Keys:    handraise.ChainServiceKeys{Resolver: keyCache, AddressPrefix: cfg.Identity.Bech32Prefix, Ring: serviceRing},
 			Inputs:  taskStore, Observer: coord, Tasks: coord, Held: coord, Attempts: attempts, Metrics: metrics, Log: log,
@@ -1253,7 +1255,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	// (app/v1.go). With v1.events off and no package enabled it starts nothing.
 	v1w := &v1Wiring{log: log, cfg: &cfg, store: store, selfAddr: selfAddr, taskChain: taskChain,
 		submitter: taskSubmitter, coord: coord, orderPath: orderPath, attempts: attempts,
-		ring: serviceRing, keys: keyCache, metrics: metrics, billing: billingSvc, material: c4.material}
+		ring: serviceRing, keys: keyCache, metrics: metrics, billing: billingSvc, material: c4.material, outputs: taskService}
 	if err := newV1Wiring(v1w); err != nil {
 		if fastTrackHandler != nil {
 			fastTrackHandler.Close()

@@ -76,7 +76,8 @@ func FieldsFromOutcome(o billingcheck.TaskBillingOutcome, found bool, receiptUni
 	return f
 }
 
-// FixedUnits is VERIFIED with the receipt's own quantity (SourceFixedUnits).
+// FixedUnits is VERIFIED with the receipt's own quantity (SourceFixedUnits). The caller has found
+// the output file in the local store.
 func FixedUnits(receiptUnits uint64) Fields {
 	return Fields{Status: taskv1.BillingCheckStatusV1_BILLING_CHECK_STATUS_V1_VERIFIED, Units: receiptUnits,
 		Reason: "diffusion_order_work_units", Source: SourceFixedUnits}
@@ -179,9 +180,16 @@ func entry(receipt *taskv1.InferReceiptV3, f Fields, opsForce bool) *taskv1.Batc
 }
 
 // attestation builds the slow-receipt attestation of a task.
-func attestation(taskID []byte, f Fields, opsForce bool) *taskv1.SlowReceiptAttestationV1 {
+// With outputHeld it also states that the complete output is on disk here, which the chain asks for a
+// receipt that waits; a chain that knows no such receipts must not be sent the statement.
+func attestation(taskID []byte, f Fields, opsForce, outputHeld bool) *taskv1.SlowReceiptAttestationV1 {
+	delivery := taskv1.ReceiptDeliveryCheckV1_RECEIPT_DELIVERY_CHECK_V1_UNSPECIFIED
+	if outputHeld {
+		delivery = taskv1.ReceiptDeliveryCheckV1_RECEIPT_DELIVERY_CHECK_V1_OUTPUT_HELD
+	}
 	return &taskv1.SlowReceiptAttestationV1{
-		TaskId: append([]byte(nil), taskID...), BillingStatus: f.Status, OpsForceAudit: opsForce,
+		DeliveryCheck: delivery,
+		TaskId:        append([]byte(nil), taskID...), BillingStatus: f.Status, OpsForceAudit: opsForce,
 		AttestedBillingUnits: f.Units, AttestedBillingDigest: append([]byte(nil), f.Digest...), BillingAnomalyClass: f.Class,
 	}
 }

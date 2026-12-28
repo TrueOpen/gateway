@@ -165,6 +165,13 @@ service Query {
   // V1TaskBillingInputs returns the order's attested input token count and
   // work units (CHAINFIX1).
   rpc V1TaskBillingInputs(QueryV1TaskBillingInputsRequest) returns (QueryV1TaskBillingInputsResponse);
+
+  // GatewayStanding returns the heights at which a gateway could not record
+  // orders. NotFound when the chain keeps no row for it.
+  rpc GatewayStanding(QueryGatewayStandingRequest) returns (QueryGatewayStandingResponse);
+  // GatewayReceiptCounts returns how the receipts of a gateway's orders reached
+  // the chain, by settlement period in ascending order.
+  rpc GatewayReceiptCounts(QueryGatewayReceiptCountsRequest) returns (QueryGatewayReceiptCountsResponse);
 }
 
 // Fresh Phase 0 has no settlement preview, challenge-id, proof, opening, or

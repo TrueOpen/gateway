@@ -25,6 +25,9 @@ type Chain interface {
 	InferReceipt(ctx context.Context, taskID string) (*taskv1.InferReceiptState, error)
 	// Task reads the task's type and model; chaincli.ErrNotFound when the chain no longer holds it.
 	Task(ctx context.Context, taskID string) (TaskFacts, error)
+	// RecordingBuilder is the Builder whose order it is, "" when the task names none;
+	// chaincli.ErrNotFound when the chain no longer holds its budget.
+	RecordingBuilder(ctx context.Context, taskID string) (string, error)
 	QueryTx(ctx context.Context, txHash []byte) (chaincli.TxResult, error)
 }
 
@@ -32,7 +35,9 @@ type Chain interface {
 type TaskFacts struct {
 	TaskType sharedv1.TaskType
 	ModelID  string
-	Terminal bool
+	// SessionID is empty for a terminal task.
+	SessionID string
+	Terminal  bool
 }
 
 // heightReader is the shared chain client's height read.
@@ -110,6 +115,18 @@ func (r *chainReader) InferReceipt(ctx context.Context, taskID string) (*taskv1.
 	return resp.Msg.GetReceipt(), nil
 }
 
+func (r *chainReader) RecordingBuilder(ctx context.Context, taskID string) (string, error) {
+	id, err := taskIDBytes(taskID)
+	if err != nil {
+		return "", err
+	}
+	resp, err := r.q.TaskBudget(ctx, connect.NewRequest(&taskv1.QueryTaskBudgetRequest{TaskId: id}))
+	if err != nil {
+		return "", queryErr("task budget", err)
+	}
+	return resp.Msg.GetBudget().GetRoutingFeePayee(), nil
+}
+
 func (r *chainReader) Task(ctx context.Context, taskID string) (TaskFacts, error) {
 	id, err := taskIDBytes(taskID)
 	if err != nil {
@@ -121,7 +138,8 @@ func (r *chainReader) Task(ctx context.Context, taskID string) (TaskFacts, error
 	}
 	view := resp.Msg.GetTask()
 	if a := view.GetActive(); a != nil && a.GetCore() != nil {
-		return TaskFacts{TaskType: a.GetCore().GetTaskType(), ModelID: hex.EncodeToString(a.GetCore().GetModelId())}, nil
+		return TaskFacts{TaskType: a.GetCore().GetTaskType(), ModelID: hex.EncodeToString(a.GetCore().GetModelId()),
+			SessionID: hex.EncodeToString(a.GetCore().GetSessionId())}, nil
 	}
 	if t := view.GetTerminal(); t != nil {
 		return TaskFacts{TaskType: t.GetTaskType(), ModelID: hex.EncodeToString(t.GetModelId()), Terminal: true}, nil
