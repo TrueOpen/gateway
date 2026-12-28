@@ -15,6 +15,10 @@
 // leak quota. After a restart the ledger starts without reservations; the chain still refuses a
 // record that does not fit, so the worst case is one order per Worker that fails at record time.
 //
+// The chain's figure is used for a bounded time. While it cannot be read again the last one stands
+// in, but only up to MaxAgeBlocks blocks; after that the Worker is offered nothing until the chain
+// answers.
+//
 // A chain without the quota query (an older node), or one that reports the quota as not enforced,
 // gives every Worker an unlimited quota: the ledger then changes nothing.
 package workerquota
@@ -31,6 +35,9 @@ import (
 
 // ErrUnsupported is the Source's answer on a chain that does not serve the Worker quota query.
 var ErrUnsupported = errors.New("worker quota query is not supported by the chain")
+
+// MaxAgeBlocks is how many blocks old a Worker's quota or bond may be when an order is offered on it.
+const MaxAgeBlocks = 10
 
 // Pause reason bits of hub.v1.ServiceBondState.pause_reasons.
 const (
@@ -62,13 +69,16 @@ const (
 	ReasonNone   = ""
 	ReasonPaused = "paused"
 	ReasonQuota  = "quota"
+	// ReasonExpired: the last figure is older than the limit and the chain does not answer.
+	ReasonExpired = "expired"
 )
 
 // Decision is the answer to "may this order be offered to this Worker now".
 type Decision struct {
 	OK     bool
 	Reason string
-	// Known is false when the chain's figure could not be read and the order was let through.
+	// Known is false when the chain's figure could not be read: the order is let through when there
+	// never was one, and refused (ReasonExpired) when the last one is too old.
 	Known bool
 	Facts Facts
 	// Local is the value this Builder has out for the Worker, this order excluded.
@@ -81,6 +91,12 @@ type Options struct {
 	Refresh time.Duration
 	// UnsupportedRetry is how long an ErrUnsupported answer is remembered.
 	UnsupportedRetry time.Duration
+	// MaxAge is how long a chain answer may be used in all, also while the chain cannot be read; 0
+	// sets no limit in time.
+	MaxAge time.Duration
+	// Head is the latest chain height seen, 0 before any: an answer is not used past MaxAgeBlocks
+	// blocks. nil sets no limit in blocks.
+	Head func() uint64
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -98,6 +114,11 @@ type cached struct {
 	facts Facts
 	at    time.Time
 	known bool
+	// start and height are the moment and the chain height at which the read began.
+	start  time.Time
+	height uint64
+	// unsupported marks an ErrUnsupported answer, which is no figure of the Worker.
+	unsupported bool
 }
 
 // Ledger is safe for concurrent use.
@@ -122,25 +143,33 @@ func New(src Source, opts Options) *Ledger {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Head == nil {
+		opts.Head = func() uint64 { return 0 }
+	}
 	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}}
 }
 
 // Admit decides whether the order orderKey of value may be offered to operator and, when it may,
 // holds value for the Worker until hold from now (or until Release / Settle). A reservation the
 // order held for another candidate is released first. An unreadable chain lets the order through
-// (Known false): the chain refuses the record if it does not fit.
+// (Known false): the chain refuses the record if it does not fit. A Worker whose last figure is too
+// old is refused until the chain answers.
 func (l *Ledger) Admit(ctx context.Context, operator, orderKey string, value uint64, hold time.Duration) Decision {
 	if l == nil || l.src == nil {
 		return Decision{OK: true}
 	}
 	now := l.opts.Now()
-	facts, known := l.read(ctx, operator, now)
+	facts, known, expired := l.read(ctx, operator, now)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.res, orderKey)
 	l.expireLocked(now)
 	d := Decision{Known: known, Facts: facts, Local: l.localLocked(operator)}
+	if expired {
+		d.Reason = ReasonExpired
+		return d
+	}
 	if !known {
 		d.OK = true
 		l.res[orderKey] = &reservation{operator: operator, value: value, until: now.Add(hold)}
@@ -173,7 +202,7 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 		return Decision{OK: true}
 	}
 	now := l.opts.Now()
-	facts, known := l.read(ctx, operator, now)
+	facts, known, expired := l.read(ctx, operator, now)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -183,6 +212,10 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 		local -= r.value
 	}
 	d := Decision{Known: known, Facts: facts, Local: local}
+	if expired {
+		d.Reason = ReasonExpired
+		return d
+	}
 	if !known {
 		d.OK = true
 		return d
@@ -299,24 +332,37 @@ func (l *Ledger) Snapshot() []View {
 	return out
 }
 
-// read returns the chain's figure for operator, from the cache while it is fresh.
-func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (Facts, bool) {
+// usable reports whether c may still be used at now and height.
+func (l *Ledger) usable(c cached, now time.Time, height uint64) bool {
+	return (l.opts.MaxAge <= 0 || now.Sub(c.start) <= l.opts.MaxAge) &&
+		(c.height == 0 || height <= c.height || height-c.height <= MaxAgeBlocks)
+}
+
+// fresh reports whether c is used without reading the chain again.
+func (l *Ledger) fresh(c cached, now time.Time, height uint64) bool {
+	return now.Sub(c.at) < l.opts.Refresh && l.usable(c, now, height)
+}
+
+// read returns the chain's figure for operator, from the cache while it is fresh. expired is set
+// when the chain does not answer and the last figure is too old to be used.
+func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (facts Facts, known, expired bool) {
+	height := l.opts.Head()
 	l.mu.Lock()
 	if now.Before(l.unsupportedUntil) {
 		l.mu.Unlock()
-		return Facts{}, true // not enforced: an older chain
+		return Facts{}, true, false // not enforced: an older chain
 	}
-	if c, ok := l.facts[operator]; ok && now.Sub(c.at) < l.opts.Refresh {
+	if c, ok := l.facts[operator]; ok && l.fresh(c, now, height) {
 		l.mu.Unlock()
-		return c.facts, c.known
+		return c.facts, c.known, false
 	}
 	l.mu.Unlock()
 
-	var facts Facts
 	var err error
 	var start, at time.Time
 	if ahead, ok := preread.Take[quotaRead](ctx, prereadKey(operator)); ok {
 		facts, err, start, at = ahead.Value.facts, ahead.Err, ahead.Value.start, ahead.Value.at
+		height = ahead.Value.height
 	} else {
 		start = l.opts.Now()
 		facts, err = l.src.WorkerQuota(ctx, operator)
@@ -327,21 +373,26 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (Fact
 	if c, ok := l.facts[operator]; ok && c.known && err == nil && c.at.After(at) {
 		// Another order's read was answered after this one. The reservations it already counts may
 		// be gone, so the older figure must not be used, nor replace it.
-		return c.facts, true
+		return c.facts, true, false
 	}
 	switch {
 	case errors.Is(err, ErrUnsupported):
 		l.unsupportedUntil = at.Add(l.opts.UnsupportedRetry)
-		l.facts[operator] = cached{at: at, known: true}
-		return Facts{}, true
+		l.facts[operator] = cached{at: at, known: true, start: start, height: height, unsupported: true}
+		return Facts{}, true, false
 	case err != nil:
 		// Keep an older answer rather than none: a paused Worker stays paused through a failed read.
-		if c, ok := l.facts[operator]; ok && c.known {
-			return c.facts, true
+		// Past its age limit it is not used, and the Worker is offered nothing.
+		c, ok := l.facts[operator]
+		if !ok || !c.known || c.unsupported {
+			return Facts{}, false, false
 		}
-		return Facts{}, false
+		if !l.usable(c, l.opts.Now(), l.opts.Head()) {
+			return Facts{}, false, true
+		}
+		return c.facts, true, false
 	}
-	l.facts[operator] = cached{facts: facts, at: at, known: true}
+	l.facts[operator] = cached{facts: facts, at: at, known: true, start: start, height: height}
 	// Orders the chain recorded before this read began are counted by its answer; one recorded
 	// while the read was in flight may not be, and waits for the next read.
 	for key, r := range l.res {
@@ -349,13 +400,14 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (Fact
 			delete(l.res, key)
 		}
 	}
-	return facts, true
+	return facts, true, false
 }
 
 // quotaRead is a chain figure read ahead, with when it was started and answered.
 type quotaRead struct {
 	facts     Facts
 	start, at time.Time
+	height    uint64
 }
 
 func prereadKey(operator string) string { return "worker-quota/" + operator }
@@ -366,10 +418,10 @@ func (l *Ledger) Preread(g *preread.Group, operator string) {
 	if l == nil || l.src == nil {
 		return
 	}
-	now := l.opts.Now()
+	now, height := l.opts.Now(), l.opts.Head()
 	l.mu.Lock()
 	c, ok := l.facts[operator]
-	fresh := now.Before(l.unsupportedUntil) || ok && now.Sub(c.at) < l.opts.Refresh
+	fresh := now.Before(l.unsupportedUntil) || ok && l.fresh(c, now, height)
 	l.mu.Unlock()
 	if fresh {
 		return
@@ -377,7 +429,7 @@ func (l *Ledger) Preread(g *preread.Group, operator string) {
 	preread.Start(g, prereadKey(operator), func(ctx context.Context) (quotaRead, error) {
 		start := l.opts.Now()
 		facts, err := l.src.WorkerQuota(ctx, operator)
-		return quotaRead{facts: facts, start: start, at: l.opts.Now()}, err
+		return quotaRead{facts: facts, start: start, at: l.opts.Now(), height: height}, err
 	})
 }
 

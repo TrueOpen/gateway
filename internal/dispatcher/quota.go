@@ -140,6 +140,9 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 	case dec.Reason == workerquota.ReasonPaused:
 		d.log.Info("dispatch member is paused on chain; ticket times out unsent", "operator", operator, "pause_reasons", dec.Facts.PauseReasons)
 		return opsmetrics.SkipWorkerPaused
+	case dec.Reason == workerquota.ReasonExpired:
+		d.log.Warn("Worker quota and pause state cannot be read and the last figure is too old; ticket times out unsent", "operator", operator)
+		return opsmetrics.SkipWorkerQuotaUnknown
 	default:
 		if stakeless {
 			// Under stakeless admission, period quota overflow is allowed at record time in every

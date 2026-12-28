@@ -9,6 +9,7 @@ import (
 	hubv1 "github.com/TrueOpen/nexus/gen/trueopen/hub/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/config"
+	"github.com/TrueOpen/nexus/internal/workerquota"
 )
 
 // bondRow is a Worker's bond row as the chain stores it.
@@ -289,5 +290,54 @@ func TestWorkerBondFloorWiring(t *testing.T) {
 	}
 	if _, _, off := workerQuota(orderDispatchDeps{Config: config.DispatchConfig{}, HubChain: chain}, &orderDispatch{}); off != nil {
 		t.Fatal("worker_quota_refresh_ms 0 must switch the bond floor check off too")
+	}
+}
+
+// While the chain does not answer, a Worker's last bond is used up to its age limit, in blocks and in
+// time; then it is not known, for the floor and for the multiple.
+func TestWorkerBondIsUsedUpToItsAgeLimit(t *testing.T) {
+	for name, step := range map[string]func(*floorClock, *floorHead){
+		"blocks": func(_ *floorClock, h *floorHead) { h.height++ },
+		"time":   func(c *floorClock, _ *floorHead) { c.t = c.t.Add(500 * time.Millisecond) },
+	} {
+		chain := &floorChain{floors: chaincli.WorkerBondFloors{2: 1000}, tier: 2, bonds: map[string]bondRow{"w": bonded(1500)}}
+		clock, head := &floorClock{t: time.Unix(1000, 0)}, &floorHead{height: 250}
+		f := newWorkerBondFloor(chain, chain, time.Nanosecond, clock.now, head.head)
+		f.maxAge = maxWorkerFactsAge(0) // ten blocks of the default 500 ms
+		f.multiples = &multipleChain{floorChain: chain, multiple: 2}
+		ctx := context.Background()
+		ask := func() (floorKnown, multipleKnown bool) {
+			_, floorKnown, _, _ = f.BelowFloor(ctx, "w", []byte{0xaa}, 1)
+			_, multipleKnown, _, _ = f.BelowMultiple(ctx, "w", 100)
+			return floorKnown, multipleKnown
+		}
+		if a, b := ask(); !a || !b {
+			t.Fatalf("%s: first read not known: %v %v", name, a, b)
+		}
+		chain.bondErr = errors.New("endpoint unavailable")
+		for i := 1; i <= workerquota.MaxAgeBlocks; i++ {
+			step(clock, head)
+			if a, b := ask(); !a || !b {
+				t.Fatalf("%s, step %d: the last bond is not used: %v %v", name, i, a, b)
+			}
+		}
+		step(clock, head)
+		if a, b := ask(); a || b {
+			t.Fatalf("%s past the limit: known %v %v, want neither", name, a, b)
+		}
+		chain.bondErr = nil
+		if a, b := ask(); !a || !b {
+			t.Fatalf("%s: once the chain answers again: %v %v", name, a, b)
+		}
+	}
+}
+
+// The configured block interval reaches both readers.
+func TestWorkerFactsAgeWiring(t *testing.T) {
+	chain := &floorChain{floors: chaincli.WorkerBondFloors{2: 1000}, tier: 2}
+	od := &orderDispatch{}
+	workerQuota(orderDispatchDeps{Config: config.DispatchConfig{WorkerQuotaRefreshMs: 1}, BlockInterval: time.Second, HubChain: chain}, od)
+	if od.bondRules.maxAge != 10*time.Second {
+		t.Fatalf("bond age limit = %s, want ten blocks of 1 s", od.bondRules.maxAge)
 	}
 }
