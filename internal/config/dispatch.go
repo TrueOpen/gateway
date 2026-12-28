@@ -34,6 +34,16 @@ type DispatchConfig struct {
 	// accept/reject wait (wait = RTT + AcceptTimeoutMarginMs). When positive, it replaces the
 	// legacy RTT tier table; every Builder of a network must use the same value.
 	AcceptTimeoutMarginMs uint64 `yaml:"accept_timeout_margin_ms"`
+	// AttestedAnswerMarginMs, AttestedAcceptTailMs and AttestedLargeInputBytesPerSecond time the
+	// tickets that ask for input attestation (AttestedWindowMs); other tickets do not use them.
+	// The Worker is asked to answer within its RTT plus AttestedAnswerMarginMs, and never sooner
+	// than an ordinary ticket would time out; the ticket stays open AttestedAcceptTailMs longer.
+	// With either at 0 no ticket asks for input attestation.
+	AttestedAnswerMarginMs uint64 `yaml:"attested_answer_margin_ms"`
+	AttestedAcceptTailMs   uint64 `yaml:"attested_accept_tail_ms"`
+	// AttestedLargeInputBytesPerSecond adds the time an input above AttestedInputBytes takes at
+	// this rate. 0, the default, asks for no attestation above that size.
+	AttestedLargeInputBytesPerSecond uint64 `yaml:"attested_large_input_bytes_per_second"`
 	// AcceptTimeoutMsByRTTTier is the legacy accept timeout table by RTT tier, kept for
 	// compatibility when AcceptTimeoutMarginMs is 0.
 	AcceptTimeoutMsByRTTTier []RTTTierConfig `yaml:"accept_timeout_ms_by_rtt_tier"`
@@ -345,6 +355,8 @@ func defaultDispatch() DispatchConfig {
 		HandraiseMinChangeIntervalMs: 500,
 		HandraiseRootIntervalMs:      500,
 		AcceptTimeoutMarginMs:        500,
+		AttestedAnswerMarginMs:       700,
+		AttestedAcceptTailMs:         200,
 		AcceptTimeoutMsByRTTTier: []RTTTierConfig{
 			{MaxRTTMs: 50, AcceptTimeoutMs: 1500},
 			{MaxRTTMs: 150, AcceptTimeoutMs: 2000},
@@ -556,6 +568,8 @@ func (c DispatchConfig) Validate() error {
 		return fmt.Errorf("dispatch accept_timeout_margin_ms must be positive or accept_timeout_ms_by_rtt_tier must have at least one tier")
 	case c.AcceptTimeoutMarginMs > maxAcceptTimeoutMsByRTTTier:
 		return fmt.Errorf("dispatch accept_timeout_margin_ms must not exceed %d", maxAcceptTimeoutMsByRTTTier)
+	case c.AttestedAnswerMarginMs > maxAcceptTimeoutMsByRTTTier || c.AttestedAcceptTailMs > maxAcceptTimeoutMsByRTTTier:
+		return fmt.Errorf("dispatch attested_answer_margin_ms and attested_accept_tail_ms must not exceed %d", maxAcceptTimeoutMsByRTTTier)
 	case c.GPUHardBlockRejectRatePPM > 1_000_000:
 		return fmt.Errorf("dispatch gpu_hard_block_reject_rate_ppm must not exceed 1000000")
 	case c.GPUHardBlockMinSamples > maxRejectRateMinSamples || c.GPUHardBlockMinCandidates > maxRejectRateMinSamples:
@@ -635,17 +649,7 @@ func (c DispatchConfig) Validate() error {
 // maxAcceptTimeoutMsByRTTTier. When AcceptTimeoutMarginMs is 0, the legacy RTT tier table applies.
 func (c DispatchConfig) AcceptTimeoutWaitMs(rttMs uint64, measured bool) uint64 {
 	if c.AcceptTimeoutMarginMs > 0 {
-		base := rttMs
-		if !measured {
-			switch {
-			case c.BuilderRTTAdmitMs > 0:
-				base = c.BuilderRTTAdmitMs
-			case len(c.AcceptTimeoutMsByRTTTier) > 0:
-				base = c.AcceptTimeoutMsByRTTTier[len(c.AcceptTimeoutMsByRTTTier)-1].MaxRTTMs
-			default:
-				base = 300
-			}
-		}
+		base := c.windowRTT(rttMs, measured)
 		if base >= maxAcceptTimeoutMsByRTTTier || c.AcceptTimeoutMarginMs >= maxAcceptTimeoutMsByRTTTier-base {
 			return maxAcceptTimeoutMsByRTTTier
 		}
@@ -656,6 +660,44 @@ func (c DispatchConfig) AcceptTimeoutWaitMs(rttMs uint64, measured bool) uint64 
 	}
 	_, ms := c.AcceptTimeoutTier(rttMs)
 	return ms
+}
+
+// windowRTT is the round trip a candidate's accept window counts: the measured one, or a bound.
+func (c DispatchConfig) windowRTT(rttMs uint64, measured bool) uint64 {
+	switch {
+	case measured:
+		return rttMs
+	case c.BuilderRTTAdmitMs > 0:
+		return c.BuilderRTTAdmitMs
+	case len(c.AcceptTimeoutMsByRTTTier) > 0:
+		return c.AcceptTimeoutMsByRTTTier[len(c.AcceptTimeoutMsByRTTTier)-1].MaxRTTMs
+	default:
+		return 300
+	}
+}
+
+// AttestedInputBytes is the largest input a ticket asks attestation for within the ordinary answer
+// time.
+const AttestedInputBytes = 8 << 20
+
+// AttestedWindowMs is, for a ticket that asks for input attestation, how long the Worker is asked to
+// answer within and how long the ticket stays open. ok is false when such a ticket must not ask for
+// it: it is turned off here, this Builder serves no offer-stage read of inputBytes, or the time would
+// exceed the bound of an accept timeout.
+func (c DispatchConfig) AttestedWindowMs(rttMs uint64, measured bool, inputBytes uint64) (answerMs, acceptMs uint64, ok bool) {
+	if c.AttestedAnswerMarginMs == 0 || c.AttestedAcceptTailMs == 0 || inputBytes == 0 || inputBytes > c.OfferInputMaxBytes {
+		return 0, 0, false
+	}
+	answerMs = max(min(c.windowRTT(rttMs, measured), maxAcceptTimeoutMsByRTTTier)+c.AttestedAnswerMarginMs, c.AcceptTimeoutWaitMs(rttMs, measured))
+	if inputBytes > AttestedInputBytes {
+		rate := c.AttestedLargeInputBytesPerSecond
+		if rate == 0 {
+			return 0, 0, false
+		}
+		answerMs += inputBytes*1000/rate + 1
+	}
+	acceptMs = answerMs + c.AttestedAcceptTailMs
+	return answerMs, acceptMs, acceptMs <= maxAcceptTimeoutMsByRTTTier
 }
 
 // AcceptTimeoutMs returns the accept timeout of the first tier covering rttMs, or of the last tier
@@ -712,6 +754,9 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.RejectRateExemptInputBytes = envUint64("NEXUS_DISPATCH_REJECT_RATE_EXEMPT_INPUT_BYTES", c.RejectRateExemptInputBytes)
 	c.BuilderTimeoutRateThreshold = envFloat64("NEXUS_DISPATCH_BUILDER_TIMEOUT_RATE_THRESHOLD", c.BuilderTimeoutRateThreshold)
 	c.WorkerQuotaRefreshMs = envUint64("NEXUS_DISPATCH_WORKER_QUOTA_REFRESH_MS", c.WorkerQuotaRefreshMs)
+	c.AttestedAnswerMarginMs = envUint64("NEXUS_DISPATCH_ATTESTED_ANSWER_MARGIN_MS", c.AttestedAnswerMarginMs)
+	c.AttestedAcceptTailMs = envUint64("NEXUS_DISPATCH_ATTESTED_ACCEPT_TAIL_MS", c.AttestedAcceptTailMs)
+	c.AttestedLargeInputBytesPerSecond = envUint64("NEXUS_DISPATCH_ATTESTED_LARGE_INPUT_BYTES_PER_SECOND", c.AttestedLargeInputBytesPerSecond)
 	c.OfferInputMaxBytes = envUint64("NEXUS_DISPATCH_OFFER_INPUT_MAX_BYTES", c.OfferInputMaxBytes)
 	c.InlineInputMaxBytes = envUint64("NEXUS_DISPATCH_INLINE_INPUT_MAX_BYTES", c.InlineInputMaxBytes)
 	c.InlineBacklogMaxBytesPerCortex = envUint64("NEXUS_DISPATCH_INLINE_BACKLOG_MAX_BYTES_PER_CORTEX", c.InlineBacklogMaxBytesPerCortex)

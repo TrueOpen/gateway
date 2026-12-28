@@ -31,6 +31,34 @@ type pendingMessage struct {
 	retained  *retainedMessage
 	inline    int
 	expiresMs uint64
+	// attested marks an offer whose ticket carries the input attestation fields.
+	attested bool
+}
+
+// attestedOffer reports whether frame is an offer whose ticket carries the input attestation fields.
+func attestedOffer(frame *nexusv1.DispatchStreamFrameV1) bool {
+	t := frame.GetOffer().GetTicket()
+	return t.GetIssueHeight() != 0 || t.GetAnswerByMs() != 0
+}
+
+// undeclared is why the Cortex behind s cannot be sent m, or nil: its strict decoder would refuse a
+// field it did not declare and end the stream.
+func (s *session) undeclared(m *pendingMessage) error {
+	switch {
+	case m.inline != 0 && uint64(m.inline) > s.inlineMax:
+		return ErrInlineUndeclared
+	case m.attested && !s.attests:
+		return ErrAttestationUndeclared
+	}
+	return nil
+}
+
+// AttestsInput reports whether operator's current stream declared input attestation.
+func (h *Hub) AttestsInput(operator string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, ok := h.sessions[operator]
+	return ok && s.attests
 }
 
 // inlineOf is the inline_input length and the accept deadline of the offer frame carries; zeros
@@ -209,6 +237,7 @@ func (h *Hub) loadPending() error {
 		frame := &nexusv1.DispatchStreamFrameV1{}
 		if proto.Unmarshal(m.raw, frame) == nil {
 			m.inline, m.expiresMs = inlineOf(frame)
+			m.attested = attestedOffer(frame)
 		}
 		h.pending[operator] = append(h.pending[operator], m)
 		h.holdInlineLocked(operator, m)
@@ -313,6 +342,7 @@ func (h *Hub) SendBatch(_ context.Context, operator string, frames []*nexusv1.Di
 	for i, raw := range raws {
 		messages[i] = &pendingMessage{seq: first + uint64(i), raw: raw}
 		messages[i].inline, messages[i].expiresMs = inlineOf(frames[i])
+		messages[i].attested = attestedOffer(frames[i])
 		ops = append(ops, kv.WriteOp{NS: kv.NSStreamSession, Key: outKey(operator, messages[i].seq), Val: raw})
 	}
 	// The oldest messages beyond the retention are dropped in the same write.
@@ -348,12 +378,21 @@ func (h *Hub) SendBatch(_ context.Context, operator string, frames []*nexusv1.Di
 	// Cortex may have rebound meanwhile with a stream that declared less, or nothing (a release
 	// before the field, whose strict decoder ends the stream on such an offer). An inline offer
 	// the current stream did not declare is neither queued nor kept for replay; the rest of the
-	// batch goes on, and the caller gets ErrInlineUndeclared and still holds its reservation.
+	// batch goes on, and the caller gets ErrInlineUndeclared and still holds its reservation. A
+	// ticket with the input attestation fields goes the same way (ErrAttestationUndeclared).
 	s, bound := h.sessions[operator]
 	keep := messages[:0:0]
 	var undeclared []kv.WriteOp
+	var refusal error
 	for _, m := range messages {
-		if m.inline != 0 && (!bound || uint64(m.inline) > s.inlineMax) {
+		var err error
+		if bound {
+			err = s.undeclared(m)
+		} else {
+			err = (&session{}).undeclared(m) // no stream declared anything
+		}
+		if err != nil {
+			refusal = err
 			undeclared = append(undeclared, kv.WriteOp{NS: kv.NSStreamSession, Key: outKey(operator, m.seq), Delete: true})
 			continue
 		}
@@ -361,7 +400,7 @@ func (h *Hub) SendBatch(_ context.Context, operator string, frames []*nexusv1.Di
 	}
 	if len(undeclared) > 0 {
 		if err := kv.WriteDeferred(h.store, undeclared...); err != nil {
-			h.log.Warn("undeclared inline offers not removed from the dispatch stream store; the replay drops them", "operator", operator, "err", err)
+			h.log.Warn("undeclared offers not removed from the dispatch stream store; the replay drops them", "operator", operator, "err", err)
 		}
 	}
 	if len(keep) > 0 {
@@ -378,7 +417,7 @@ func (h *Hub) SendBatch(_ context.Context, operator string, frames []*nexusv1.Di
 		}
 	}
 	if len(undeclared) > 0 {
-		return fmt.Errorf("%w: %s", ErrInlineUndeclared, operator)
+		return fmt.Errorf("%w: %s", refusal, operator)
 	}
 	return nil
 }
@@ -460,10 +499,11 @@ func (h *Hub) replayLocked(s *session) error {
 	var keep, gone []*pendingMessage
 	var drop []kv.WriteOp
 	for _, m := range h.pending[operator] {
-		if m.inline != 0 && uint64(m.inline) > s.inlineMax {
-			// The new stream did not declare inline input this large (the Cortex was restarted
-			// with it off, or as a release before the field): replaying the offer would end the
-			// stream in its strict decoder. The ticket times out like one never delivered.
+		if s.undeclared(m) != nil {
+			// The new stream did not declare inline input this large, or the ticket's fields (the
+			// Cortex was restarted with them off, or as a release before them): replaying the offer
+			// would end the stream in its strict decoder. The ticket times out like one never
+			// delivered.
 			drop = append(drop, kv.WriteOp{NS: kv.NSStreamSession, Key: outKey(operator, m.seq), Delete: true})
 			gone = append(gone, m)
 			continue

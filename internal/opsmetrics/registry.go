@@ -73,6 +73,9 @@ const (
 	// read) charged to their operator's reject rate because another Worker accepted the order:
 	// "uncorroborated".
 	CounterInputRefusalsCharged = "input_refusals_charged"
+	// CounterInputPending counts the notices of Workers that a ticket's input had not reached them
+	// yet: "reported".
+	CounterInputPending = "input_pending"
 	// CounterBillingChecks counts D5/C6 async off-chain billing verification outcomes:
 	// "verified", "pending_suspected_mismatch", "pending_rule_uncovered".
 	CounterBillingChecks = "billing_checks"

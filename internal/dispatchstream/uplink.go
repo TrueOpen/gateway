@@ -134,6 +134,16 @@ func (h *Hub) handleUplink(ctx context.Context, operator string, frame *nexusv1.
 	return routeErr
 }
 
+// handleInputPending routes a Cortex's notice that a ticket's input has not reached it yet. It
+// carries no signature: the authenticated stream names the sender.
+func (h *Hub) handleInputPending(ctx context.Context, operator string, m *nexusv1.DispatchInputPendingV1) error {
+	sinks := h.sinks.Load()
+	if sinks.Dispatch == nil {
+		return nil
+	}
+	return sinks.Dispatch.HandleDispatchInputPending(ctx, operator, m)
+}
+
 func (h *Hub) verifyUplink(ctx context.Context, operator string, c uplinkClaims) (Origin, error) {
 	switch {
 	case c.operator != operator:

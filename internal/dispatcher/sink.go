@@ -118,6 +118,10 @@ func (d *Dispatcher) HandleDispatchAccept(ctx context.Context, from dispatchstre
 		d.sendLateAcceptRevoke(ctx, a.Operator, a.Hash, revoke)
 		return fmt.Errorf("%w: ticket %x is not out", ErrTicketClosed, a.Hash)
 	}
+	if err := checkInputHeld(ticket, m); err != nil {
+		o.mu.Unlock()
+		return err
+	}
 	timing := d.answerTiming(o, a, true)
 	taken, offers, refusals := o.timing.Attrs(), o.offers, strings.Join(o.refusals, ",")
 	// The accept is judged by when it reached this Builder, not by when the stream loop got to it:
@@ -241,7 +245,9 @@ func (d *Dispatcher) HandleDispatchAccept(ctx context.Context, from dispatchstre
 // holds no input and computes nothing. nil when there is nothing to send or it cannot be signed.
 // Caller holds o.mu.
 func (d *Dispatcher) lateAcceptRevoke(o *order, a *attemptState, ticket *taskv1.DispatchTicketV1) *nexusv1.DispatchStreamFrameV1 {
-	if !a.InlineInput || o.lateRevoked[string(a.Hash)] {
+	// A Worker whose ticket asked for input attestation may hold the input from an offer-stage read
+	// too, and starts from it.
+	if !(a.InlineInput || a.Attested && a.InputReads > 0) || o.lateRevoked[string(a.Hash)] {
 		return nil
 	}
 	key := d.cfg.Signer.Key()
@@ -312,6 +318,12 @@ func (d *Dispatcher) HandleDispatchReject(ctx context.Context, from dispatchstre
 		o.mu.Unlock()
 		return fmt.Errorf("%w: ticket %x invalid reject_reason %d", ErrAnswerInvalid, a.Hash, reason)
 	}
+	if reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INPUT_NOT_RECEIVED {
+		// Only rows this Builder does not dispatch under have it: the ticket stays out until its
+		// deadline.
+		o.mu.Unlock()
+		return fmt.Errorf("%w: ticket %x does not allow reject_reason INPUT_NOT_RECEIVED", ErrAnswerInvalid, a.Hash)
+	}
 	timing := d.answerTiming(o, a, true)
 	prev := cloneState(st)
 	a.Outcome, a.Reject, a.RejectDigest, a.RejectReason = outcomeRejected, from.Raw, append([]byte(nil), from.Digest[:]...), reason
@@ -319,8 +331,10 @@ func (d *Dispatcher) HandleDispatchReject(ctx context.Context, from dispatchstre
 	// An input refusal: the Worker read the input before it answered, and its input rules refuse
 	// what this Builder's accepted (wire PHASE1_CONTRACT "Offer-stage input read"). Inline offer
 	// input does not count as a read: it goes to text orders only, which have no offer-stage
-	// input rules, so an INVALID_TICKET after it counts like any other reject.
-	inputRefusal := reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INVALID_TICKET && a.InputReads > 0
+	// input rules, so an INVALID_TICKET after it counts like any other reject. Neither does a text
+	// order's offer-stage read, for the same reason.
+	inputRefusal := reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INVALID_TICKET && a.InputReads > 0 &&
+		diffusion.IsDiffusionTaskType(o.signed.GetOrder().GetTaskType())
 	refused := false
 	var refusals uint32
 	if inputRefusal {
@@ -472,7 +486,7 @@ func (d *Dispatcher) serveRecordedInput(ctx context.Context, from dispatchstream
 // one batch: one synced write for the whole input instead of one per chunk; the stream keeps every
 // chunk until the Cortex acknowledged it either way, so the memory held is the same.
 func (d *Dispatcher) sendInput(ctx context.Context, operator, sessionID, taskID, taskHash string, rawTaskID, ticketHash, inputHash []byte, ticketNonce uint64) error {
-	input, size, err := d.cfg.Inputs.OpenInput(ctx, sessionID, taskID, taskHash)
+	input, size, err := d.openInput(ctx, sessionID, taskID, taskHash, inputHash)
 	if err != nil {
 		return fmt.Errorf("%w: open input: %v", dispatchstream.ErrTransient, err)
 	}
@@ -510,7 +524,8 @@ func (d *Dispatcher) sendInput(ctx context.Context, operator, sessionID, taskID,
 }
 
 // serveOfferInput serves an offer-stage read (wire PHASE1_CONTRACT "Offer-stage input read"): the
-// input of an image, video or speech order goes to the Worker whose ticket is out, before it
+// input of an image, video or speech order, or of any order whose ticket asks for input attestation,
+// goes to the Worker whose ticket is out, before it
 // answers, so it can check the input against its own rules and refuse INVALID_TICKET rather than
 // accept an order it cannot build a request from and time out on it. The request must name the
 // ticket out, come from its target, arrive before the ticket's accept deadline, and the order's
@@ -534,7 +549,7 @@ func (d *Dispatcher) serveOfferInput(ctx context.Context, from dispatchstream.Or
 	case st.Phase != phaseDispatching || a == nil || !a.Sent || !bytes.Equal(a.Hash, m.GetDispatchTicketHash()) || a.Operator != from.Operator ||
 		proto.Unmarshal(a.Ticket, &ticket) != nil || !proto.Equal(m.GetMember(), ticket.GetTarget()) || !bytes.Equal(m.GetTaskId(), ticket.GetTaskId()):
 		refusal = "it does not name the ticket out to this Worker"
-	case limit == 0 || !diffusion.IsDiffusionTaskType(order.GetTaskType()):
+	case limit == 0 || !a.Attested && !diffusion.IsDiffusionTaskType(order.GetTaskType()):
 		refusal = "this Builder serves no offer-stage read for the order"
 	case order.GetInputSizeBytes() > limit:
 		refusal = fmt.Sprintf("the input of %d bytes is above dispatch.offer_input_max_bytes %d", order.GetInputSizeBytes(), limit)

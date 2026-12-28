@@ -241,7 +241,12 @@ type memStream struct {
 	once   sync.Once
 	// inlineMax is the inline offer input bound the Cortex declared on the call (0: none).
 	inlineMax uint64
+	// attests is whether the Cortex declared input attestation on the call.
+	attests bool
 }
+
+// AttestsInput implements InputAttestationDeclarer.
+func (m *memStream) AttestsInput() bool { return m.attests }
 
 // InlineInputMaxBytes implements InlineInputDeclarer.
 func (m *memStream) InlineInputMaxBytes() uint64 { return m.inlineMax }
@@ -333,8 +338,10 @@ type harness struct {
 	clock *fakeClock
 	conn  chan connEvent
 	sinks *recordingSinks
-	// inlineMax is what the streams opened next declare for inline offer input.
+	// inlineMax is what the streams opened next declare for inline offer input, attests whether they
+	// declare input attestation.
 	inlineMax uint64
+	attests   bool
 }
 
 type connEvent struct {
@@ -391,7 +398,7 @@ type served struct {
 // open starts Serve on a fresh stream and sends frame first.
 func (h *harness) open(first *nexusv1.DispatchStreamFrameV1) *served {
 	s := &served{stream: newMemStream(), nonce: first.GetStreamNonce(), result: make(chan error, 1)}
-	s.stream.inlineMax = h.inlineMax
+	s.stream.inlineMax, s.stream.attests = h.inlineMax, h.attests
 	s.stream.in <- first
 	go func() { s.result <- h.hub.Serve(context.Background(), s.stream) }()
 	return s
@@ -497,6 +504,9 @@ func (r *recordingSinks) HandleDispatchReject(_ context.Context, from Origin, _ 
 }
 func (r *recordingSinks) HandleDispatchInputRequest(_ context.Context, from Origin, _ *nexusv1.DispatchInputRequestV1) error {
 	return r.record("input_request", from, from.Operator)
+}
+func (r *recordingSinks) HandleDispatchInputPending(_ context.Context, operator string, _ *nexusv1.DispatchInputPendingV1) error {
+	return r.record("input_pending", Origin{}, operator)
 }
 func (r *recordingSinks) HandleVerifierHandraise(_ context.Context, operator string, _ *taskv1.VerifierHandraiseV1) error {
 	return r.record("verifier_handraise", Origin{}, operator)
