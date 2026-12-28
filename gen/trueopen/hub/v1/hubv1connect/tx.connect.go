@@ -108,6 +108,9 @@ const (
 	MsgRegisterBondFunderProcedure = "/hub.v1.Msg/RegisterBondFunder"
 	// MsgUpdateTxPolicyProcedure is the fully-qualified name of the Msg's UpdateTxPolicy RPC.
 	MsgUpdateTxPolicyProcedure = "/hub.v1.Msg/UpdateTxPolicy"
+	// MsgRequestAdmissionCheckProcedure is the fully-qualified name of the Msg's RequestAdmissionCheck
+	// RPC.
+	MsgRequestAdmissionCheckProcedure = "/hub.v1.Msg/RequestAdmissionCheck"
 )
 
 // MsgClient is a client for the hub.v1.Msg service.
@@ -195,6 +198,8 @@ type MsgClient interface {
 	// UpdateTxPolicy replaces the rules on transaction fees; signed by the
 	// governance authority.
 	UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error)
+	// RequestAdmissionCheck asks for the check that admits a Worker to a model.
+	RequestAdmissionCheck(context.Context, *connect.Request[v1.MsgRequestAdmissionCheck]) (*connect.Response[v1.MsgRequestAdmissionCheckResponse], error)
 }
 
 // NewMsgClient constructs a client for the hub.v1.Msg service. By default, it uses the Connect
@@ -406,6 +411,12 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("UpdateTxPolicy")),
 			connect.WithClientOptions(opts...),
 		),
+		requestAdmissionCheck: connect.NewClient[v1.MsgRequestAdmissionCheck, v1.MsgRequestAdmissionCheckResponse](
+			httpClient,
+			baseURL+MsgRequestAdmissionCheckProcedure,
+			connect.WithSchema(msgMethods.ByName("RequestAdmissionCheck")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -444,6 +455,7 @@ type msgClient struct {
 	replaceBuilderSet              *connect.Client[v1.MsgReplaceBuilderSet, v1.MsgReplaceBuilderSetResponse]
 	registerBondFunder             *connect.Client[v1.MsgRegisterBondFunder, v1.MsgRegisterBondFunderResponse]
 	updateTxPolicy                 *connect.Client[v1.MsgUpdateTxPolicy, v1.MsgUpdateTxPolicyResponse]
+	requestAdmissionCheck          *connect.Client[v1.MsgRequestAdmissionCheck, v1.MsgRequestAdmissionCheckResponse]
 }
 
 // UpdateHubParams calls hub.v1.Msg.UpdateHubParams.
@@ -611,6 +623,11 @@ func (c *msgClient) UpdateTxPolicy(ctx context.Context, req *connect.Request[v1.
 	return c.updateTxPolicy.CallUnary(ctx, req)
 }
 
+// RequestAdmissionCheck calls hub.v1.Msg.RequestAdmissionCheck.
+func (c *msgClient) RequestAdmissionCheck(ctx context.Context, req *connect.Request[v1.MsgRequestAdmissionCheck]) (*connect.Response[v1.MsgRequestAdmissionCheckResponse], error) {
+	return c.requestAdmissionCheck.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the hub.v1.Msg service.
 type MsgHandler interface {
 	// UpdateHubParams applies one governance Hub params version.
@@ -696,6 +713,8 @@ type MsgHandler interface {
 	// UpdateTxPolicy replaces the rules on transaction fees; signed by the
 	// governance authority.
 	UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error)
+	// RequestAdmissionCheck asks for the check that admits a Worker to a model.
+	RequestAdmissionCheck(context.Context, *connect.Request[v1.MsgRequestAdmissionCheck]) (*connect.Response[v1.MsgRequestAdmissionCheckResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -903,6 +922,12 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("UpdateTxPolicy")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgRequestAdmissionCheckHandler := connect.NewUnaryHandler(
+		MsgRequestAdmissionCheckProcedure,
+		svc.RequestAdmissionCheck,
+		connect.WithSchema(msgMethods.ByName("RequestAdmissionCheck")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/hub.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateHubParamsProcedure:
@@ -971,6 +996,8 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgRegisterBondFunderHandler.ServeHTTP(w, r)
 		case MsgUpdateTxPolicyProcedure:
 			msgUpdateTxPolicyHandler.ServeHTTP(w, r)
+		case MsgRequestAdmissionCheckProcedure:
+			msgRequestAdmissionCheckHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1110,4 +1137,8 @@ func (UnimplementedMsgHandler) RegisterBondFunder(context.Context, *connect.Requ
 
 func (UnimplementedMsgHandler) UpdateTxPolicy(context.Context, *connect.Request[v1.MsgUpdateTxPolicy]) (*connect.Response[v1.MsgUpdateTxPolicyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.UpdateTxPolicy is not implemented"))
+}
+
+func (UnimplementedMsgHandler) RequestAdmissionCheck(context.Context, *connect.Request[v1.MsgRequestAdmissionCheck]) (*connect.Response[v1.MsgRequestAdmissionCheckResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hub.v1.Msg.RequestAdmissionCheck is not implemented"))
 }

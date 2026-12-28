@@ -93,12 +93,12 @@ func (c *offerChain) QueryWorkerBondFloors(ctx context.Context) (chaincli.Worker
 	return chaincli.WorkerBondFloors{2: 1000}, c.read(ctx, "floors", c.floors)
 }
 
-func (c *offerChain) QueryWorkerBondOrderValueMultiple(ctx context.Context) (uint32, error) {
+func (c *offerChain) QueryWorkerBondOrderValueMultiple(ctx context.Context) (chaincli.WorkerBondMultiple, error) {
 	k := uint32(1)
 	if c.k == answerRefuse {
 		k = 1_000_000
 	}
-	return k, c.read(ctx, "multiple", c.k)
+	return chaincli.WorkerBondMultiple{Multiple: k}, c.read(ctx, "multiple", c.k)
 }
 
 func (c *offerChain) QueryProfile(ctx context.Context, model string, version uint32) (chaincli.ProfileState, error) {

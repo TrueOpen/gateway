@@ -1077,14 +1077,96 @@ type VerificationParamsV1 struct {
 	// receipt after the Task Builders' window, or recorded the order itself.
 	// 0: to the recording Task Builder, as before. 1: to the security fund.
 	UnsubmittedGatewayShareRule uint32 `protobuf:"varint,231,opt,name=unsubmitted_gateway_share_rule,json=unsubmittedGatewayShareRule,proto3" json:"unsubmitted_gateway_share_rule,omitempty"`
+	// Penalties and pending withdrawals. Fields 232-237 are framed in the params
+	// hash only when at least one of them is set.
+	// Objective faults that go on the Worker's cheat ladder with its confirmed
+	// cheats, as bits: 1 two signed outputs of one task, 2 a ticket both accepted
+	// and rejected, 4 an accepted order without a result. A fault whose bit is not
+	// set keeps its earlier rule. Bit 4 is rejected until gateways prove what they
+	// delivered.
+	ObjectiveFaultLadderKinds uint32 `protobuf:"varint,232,opt,name=objective_fault_ladder_kinds,json=objectiveFaultLadderKinds,proto3" json:"objective_fault_ladder_kinds,omitempty"`
+	// Accepted orders without a result, from at least two gateways, that a GPU node
+	// may have within the window before it is paused. 233-235 are all zero (no
+	// pause) or 234 and 235 are positive.
+	InferTimeoutPauseFree         uint32 `protobuf:"varint,233,opt,name=infer_timeout_pause_free,json=inferTimeoutPauseFree,proto3" json:"infer_timeout_pause_free,omitempty"`
+	InferTimeoutPauseWindowBlocks uint64 `protobuf:"varint,234,opt,name=infer_timeout_pause_window_blocks,json=inferTimeoutPauseWindowBlocks,proto3" json:"infer_timeout_pause_window_blocks,omitempty"`
+	InferTimeoutPauseBlocks       uint64 `protobuf:"varint,235,opt,name=infer_timeout_pause_blocks,json=inferTimeoutPauseBlocks,proto3" json:"infer_timeout_pause_blocks,omitempty"`
+	// Longest time a penalty that nobody decides on holds a withdrawal. A manual
+	// hold then ends with the penalty withdrawn; one that a brake froze or that
+	// failed to execute then holds only its own amount. 0: no limit, and the slash
+	// is computed at execution as before.
+	WithdrawHoldMaxBlocks uint64 `protobuf:"varint,236,opt,name=withdraw_hold_max_blocks,json=withdrawHoldMaxBlocks,proto3" json:"withdraw_hold_max_blocks,omitempty"`
+	// Longest time a penalty of the whole bond holds it. Positive exactly when 236 is.
+	PenaltyLockMaxBlocks uint64 `protobuf:"varint,237,opt,name=penalty_lock_max_blocks,json=penaltyLockMaxBlocks,proto3" json:"penalty_lock_max_blocks,omitempty"`
 	// A receipt the Worker submitted after the Task Builders' window waits this
 	// many blocks for the recording Task Builder's check; without one the user is
 	// refunded and nothing is audited (ReceiptConfirmationV1). Framed in the
 	// params hash only when it is set, and frozen per task.
 	// 0 exactly when receipt_worker_window_blocks is 0, otherwise 150..43200.
 	ReceiptPendingBlocks uint64 `protobuf:"varint,238,opt,name=receipt_pending_blocks,json=receiptPendingBlocks,proto3" json:"receipt_pending_blocks,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// V1 protocol: what follows when the audit material of a drawn order cannot be
+	// had. Fields 209, 211, 212, 213 and 240-244 are framed in the params hash only
+	// when at least one of them is set, and frozen per task. They need
+	// material_lock_rule 1, and must_audit_orders and recheck_unpaid_orders are set
+	// together. recheck_unpaid_orders excludes immediate settlement.
+	// The Worker's next orders that are all audited. Every further time in
+	// must_audit_decay_blocks doubles the number, up to must_audit_orders_max.
+	// 0: none.
+	MustAuditOrders    uint32 `protobuf:"varint,209,opt,name=must_audit_orders,json=mustAuditOrders,proto3" json:"must_audit_orders,omitempty"`
+	MustAuditOrdersMax uint32 `protobuf:"varint,211,opt,name=must_audit_orders_max,json=mustAuditOrdersMax,proto3" json:"must_audit_orders_max,omitempty"`
+	// The Worker's orders that were not drawn and are not paid yet, of which this
+	// many are picked at random and audited. 0: none.
+	RecheckUnpaidOrders uint32 `protobuf:"varint,212,opt,name=recheck_unpaid_orders,json=recheckUnpaidOrders,proto3" json:"recheck_unpaid_orders,omitempty"`
+	// Rechecked orders with a registered bundle that may be audited at a time, all
+	// Workers together; further ones wait in a queue. 0: no limit.
+	MustAuditNetworkMaxOpen uint32 `protobuf:"varint,213,opt,name=must_audit_network_max_open,json=mustAuditNetworkMaxOpen,proto3" json:"must_audit_network_max_open,omitempty"`
+	// Largest age, from the receipt, of an order that can be picked.
+	RecheckMaxOrderAgeBlocks uint64 `protobuf:"varint,240,opt,name=recheck_max_order_age_blocks,json=recheckMaxOrderAgeBlocks,proto3" json:"recheck_max_order_age_blocks,omitempty"`
+	// Longest a picked order waits for a place, and longest its audit takes; each
+	// is counted on its own. At least max_audit_lifecycle_blocks.
+	RecheckHoldMaxBlocks uint64 `protobuf:"varint,241,opt,name=recheck_hold_max_blocks,json=recheckHoldMaxBlocks,proto3" json:"recheck_hold_max_blocks,omitempty"`
+	// 1: the reports of reference Verifiers together count as one Verifier when the
+	// two reports that start a recheck are counted; one panel seat is still needed.
+	RecheckCountReferenceReports uint32 `protobuf:"varint,242,opt,name=recheck_count_reference_reports,json=recheckCountReferenceReports,proto3" json:"recheck_count_reference_reports,omitempty"`
+	// Blocks without a further count after which must_audit_orders applies again
+	// from the start, provided the Worker delivered at least as many orders as the
+	// last count added.
+	MustAuditDecayBlocks uint64 `protobuf:"varint,243,opt,name=must_audit_decay_blocks,json=mustAuditDecayBlocks,proto3" json:"must_audit_decay_blocks,omitempty"`
+	// An order whose panel has no seat (every Verifier is busy, say) is reported by
+	// reference Verifiers only: this many different ones that report its material
+	// unavailable start a recheck. Such a recheck never counts towards
+	// must_audit_orders. 0: none does; otherwise at least 3.
+	RecheckUnseatedReferenceReports uint32 `protobuf:"varint,244,opt,name=recheck_unseated_reference_reports,json=recheckUnseatedReferenceReports,proto3" json:"recheck_unseated_reference_reports,omitempty"`
+	// Faults of being late. Fields 246-249 are framed in the params hash as one group
+	// that the uint32 246 leads, only when at least one of them is set. The group comes
+	// last, after the one of fields 209, 211-213 and 240-244. Frozen per task.
+	// 0: as before. 1: an accepted order without a result, a ticket both accepted
+	// and rejected, and a Verifier seat that was missed are only recorded. They take
+	// nothing from the bond, stop nobody and change neither the fault counters nor
+	// the dispatch weight. It needs late_unsubmitted_rule 1 with every consequence
+	// zero. The bits 2 and 4 of objective_fault_ladder_kinds and fields 233-235 have to
+	// be 0 with it: they charge or stop for the same faults. It cannot be set back
+	// to 0.
+	TimeoutFaultRule uint32 `protobuf:"varint,246,opt,name=timeout_fault_rule,json=timeoutFaultRule,proto3" json:"timeout_fault_rule,omitempty"`
+	// Under rule 1: how long a Worker gets no new orders after audit material that
+	// came late or not at all. A further one within material_pause_window_blocks
+	// of the end of a stop doubles the next stop, up to material_pause_max_blocks.
+	// 247-249 are all zero (no stop) or all positive.
+	MaterialPauseBlocks       uint64 `protobuf:"varint,247,opt,name=material_pause_blocks,json=materialPauseBlocks,proto3" json:"material_pause_blocks,omitempty"`
+	MaterialPauseWindowBlocks uint64 `protobuf:"varint,248,opt,name=material_pause_window_blocks,json=materialPauseWindowBlocks,proto3" json:"material_pause_window_blocks,omitempty"`
+	MaterialPauseMaxBlocks    uint64 `protobuf:"varint,249,opt,name=material_pause_max_blocks,json=materialPauseMaxBlocks,proto3" json:"material_pause_max_blocks,omitempty"`
+	// Receipts of one Worker and settlement period that are refused and recorded.
+	// A valid receipt that the chain does not take from the Worker itself, because
+	// max_unattested_slow_receipts_per_period is used up or because it names an image
+	// or video file, is refused and recorded while receipt_worker_window_blocks is 0.
+	// When nobody submits it by the inference deadline, the user is refunded and the
+	// Worker is neither paid nor faulted. A receipt above this number is refused and
+	// not recorded: the deadline then counts as missed. Framed in the params hash
+	// after every other optional group, led by the uint32 251, only when it is set;
+	// frozen per task. 0: nothing is recorded, as before. At most 1000.
+	MaxRefusedReceiptRecordsPerPeriod uint32 `protobuf:"varint,251,opt,name=max_refused_receipt_records_per_period,json=maxRefusedReceiptRecordsPerPeriod,proto3" json:"max_refused_receipt_records_per_period,omitempty"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
 func (x *VerificationParamsV1) Reset() {
@@ -1977,9 +2059,149 @@ func (x *VerificationParamsV1) GetUnsubmittedGatewayShareRule() uint32 {
 	return 0
 }
 
+func (x *VerificationParamsV1) GetObjectiveFaultLadderKinds() uint32 {
+	if x != nil {
+		return x.ObjectiveFaultLadderKinds
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseFree() uint32 {
+	if x != nil {
+		return x.InferTimeoutPauseFree
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseWindowBlocks() uint64 {
+	if x != nil {
+		return x.InferTimeoutPauseWindowBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetInferTimeoutPauseBlocks() uint64 {
+	if x != nil {
+		return x.InferTimeoutPauseBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetWithdrawHoldMaxBlocks() uint64 {
+	if x != nil {
+		return x.WithdrawHoldMaxBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetPenaltyLockMaxBlocks() uint64 {
+	if x != nil {
+		return x.PenaltyLockMaxBlocks
+	}
+	return 0
+}
+
 func (x *VerificationParamsV1) GetReceiptPendingBlocks() uint64 {
 	if x != nil {
 		return x.ReceiptPendingBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMustAuditOrders() uint32 {
+	if x != nil {
+		return x.MustAuditOrders
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMustAuditOrdersMax() uint32 {
+	if x != nil {
+		return x.MustAuditOrdersMax
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetRecheckUnpaidOrders() uint32 {
+	if x != nil {
+		return x.RecheckUnpaidOrders
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMustAuditNetworkMaxOpen() uint32 {
+	if x != nil {
+		return x.MustAuditNetworkMaxOpen
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetRecheckMaxOrderAgeBlocks() uint64 {
+	if x != nil {
+		return x.RecheckMaxOrderAgeBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetRecheckHoldMaxBlocks() uint64 {
+	if x != nil {
+		return x.RecheckHoldMaxBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetRecheckCountReferenceReports() uint32 {
+	if x != nil {
+		return x.RecheckCountReferenceReports
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMustAuditDecayBlocks() uint64 {
+	if x != nil {
+		return x.MustAuditDecayBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetRecheckUnseatedReferenceReports() uint32 {
+	if x != nil {
+		return x.RecheckUnseatedReferenceReports
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetTimeoutFaultRule() uint32 {
+	if x != nil {
+		return x.TimeoutFaultRule
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMaterialPauseBlocks() uint64 {
+	if x != nil {
+		return x.MaterialPauseBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMaterialPauseWindowBlocks() uint64 {
+	if x != nil {
+		return x.MaterialPauseWindowBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMaterialPauseMaxBlocks() uint64 {
+	if x != nil {
+		return x.MaterialPauseMaxBlocks
+	}
+	return 0
+}
+
+func (x *VerificationParamsV1) GetMaxRefusedReceiptRecordsPerPeriod() uint32 {
+	if x != nil {
+		return x.MaxRefusedReceiptRecordsPerPeriod
 	}
 	return 0
 }
@@ -2506,8 +2728,12 @@ type TaskFeeParamsV1 struct {
 	// basis points of the worker's own bond. Bootstrap funds do not count. A task
 	// above the limit goes to the batch.
 	ImmediateExposureBps uint32 `protobuf:"varint,15,opt,name=immediate_exposure_bps,json=immediateExposureBps,proto3" json:"immediate_exposure_bps,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Blocks between two attempts to read a channel quota that could not be read
+	// when an order was admitted, on the day of the order. 0: no further attempt
+	// and no refund. Framed in the params hash only when set.
+	QuotaRetryIntervalBlocks uint64 `protobuf:"varint,16,opt,name=quota_retry_interval_blocks,json=quotaRetryIntervalBlocks,proto3" json:"quota_retry_interval_blocks,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *TaskFeeParamsV1) Reset() {
@@ -2641,6 +2867,13 @@ func (x *TaskFeeParamsV1) GetImmediateSettlementEnabled() bool {
 func (x *TaskFeeParamsV1) GetImmediateExposureBps() uint32 {
 	if x != nil {
 		return x.ImmediateExposureBps
+	}
+	return 0
+}
+
+func (x *TaskFeeParamsV1) GetQuotaRetryIntervalBlocks() uint64 {
+	if x != nil {
+		return x.QuotaRetryIntervalBlocks
 	}
 	return 0
 }
@@ -2840,6 +3073,24 @@ type DispatchParamsV1 struct {
 	// rows are only appended, with notice; see docs/PHASE1_CONTRACT.md. The list is
 	// framed in the params hash only when it is not empty.
 	InputAttestationSchedule []*InputAttestationRowV1 `protobuf:"bytes,32,rep,name=input_attestation_schedule,json=inputAttestationSchedule,proto3" json:"input_attestation_schedule,omitempty"`
+	// From this height on, a record that the chain refuses because its winner is
+	// unbonding, or would meet the bond rules but for the bond it is unbonding,
+	// leaves a DispatchWinnerIneligibleState with reason UNBONDING, and the ticket
+	// carries no dispatch compensation. It is no fault of the Worker. From the same
+	// height on, a record past its deadline leaves no such state of any reason and no
+	// fault: where it would have, it is RECORD_LATE. Another refusal that comes before
+	// the check of the deadline keeps its own code. The chain
+	// compares it with the height of the record transaction and reads the current
+	// value, never the one a Session froze. Zero: never. Fields 33-35 are framed
+	// together in the params hash, only when at least one of them is set.
+	UnbondingClaimExclusionHeight uint64 `protobuf:"varint,33,opt,name=unbonding_claim_exclusion_height,json=unbondingClaimExclusionHeight,proto3" json:"unbonding_claim_exclusion_height,omitempty"`
+	// One Worker may register at most max_worker_claims_per_window compensation
+	// claims in any worker_claim_window_blocks consecutive blocks. A claim above it
+	// is refused with COMPENSATION_CLAIM_LIMIT, changes nothing and may be sent
+	// again within its claim window. Both are zero (no limit) or both positive; the
+	// chain reads the current values.
+	WorkerClaimWindowBlocks  uint64 `protobuf:"varint,34,opt,name=worker_claim_window_blocks,json=workerClaimWindowBlocks,proto3" json:"worker_claim_window_blocks,omitempty"`
+	MaxWorkerClaimsPerWindow uint32 `protobuf:"varint,35,opt,name=max_worker_claims_per_window,json=maxWorkerClaimsPerWindow,proto3" json:"max_worker_claims_per_window,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -3061,6 +3312,27 @@ func (x *DispatchParamsV1) GetInputAttestationSchedule() []*InputAttestationRowV
 		return x.InputAttestationSchedule
 	}
 	return nil
+}
+
+func (x *DispatchParamsV1) GetUnbondingClaimExclusionHeight() uint64 {
+	if x != nil {
+		return x.UnbondingClaimExclusionHeight
+	}
+	return 0
+}
+
+func (x *DispatchParamsV1) GetWorkerClaimWindowBlocks() uint64 {
+	if x != nil {
+		return x.WorkerClaimWindowBlocks
+	}
+	return 0
+}
+
+func (x *DispatchParamsV1) GetMaxWorkerClaimsPerWindow() uint32 {
+	if x != nil {
+		return x.MaxWorkerClaimsPerWindow
+	}
+	return 0
 }
 
 // InputAttestationRowV1 is one row of DispatchParamsV1.input_attestation_schedule.
@@ -3382,7 +3654,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\ak_stake\x18\t \x01(\rR\x06kStake\x127\n" +
 	"\x18candidate_weight_ppm_max\x18\n" +
 	" \x01(\rR\x15candidateWeightPpmMax\x12U\n" +
-	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\x82?\n" +
+	"(max_weighted_draw_attempts_per_selection\x18\v \x01(\rR#maxWeightedDrawAttemptsPerSelection\"\xcbH\n" +
 	"\x14VerificationParamsV1\x12B\n" +
 	"\x1eworker_infer_timeout_slash_bps\x18\x01 \x01(\rR\x1aworkerInferTimeoutSlashBps\x12D\n" +
 	"\x1fresult_reveal_missing_slash_bps\x18\x04 \x01(\rR\x1bresultRevealMissingSlashBps\x125\n" +
@@ -3506,8 +3778,28 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x19escalation_extensions_max\x18\xd6\x01 \x01(\rR\x17escalationExtensionsMax\x12B\n" +
 	"\x1dmaterial_fault_min_references\x18\xd7\x01 \x01(\rR\x1amaterialFaultMinReferences\x12@\n" +
 	"\x1creceipt_worker_window_blocks\x18\xe6\x01 \x01(\x04R\x19receiptWorkerWindowBlocks\x12D\n" +
-	"\x1eunsubmitted_gateway_share_rule\x18\xe7\x01 \x01(\rR\x1bunsubmittedGatewayShareRule\x125\n" +
-	"\x16receipt_pending_blocks\x18\xee\x01 \x01(\x04R\x14receiptPendingBlocksJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
+	"\x1eunsubmitted_gateway_share_rule\x18\xe7\x01 \x01(\rR\x1bunsubmittedGatewayShareRule\x12@\n" +
+	"\x1cobjective_fault_ladder_kinds\x18\xe8\x01 \x01(\rR\x19objectiveFaultLadderKinds\x128\n" +
+	"\x18infer_timeout_pause_free\x18\xe9\x01 \x01(\rR\x15inferTimeoutPauseFree\x12I\n" +
+	"!infer_timeout_pause_window_blocks\x18\xea\x01 \x01(\x04R\x1dinferTimeoutPauseWindowBlocks\x12<\n" +
+	"\x1ainfer_timeout_pause_blocks\x18\xeb\x01 \x01(\x04R\x17inferTimeoutPauseBlocks\x128\n" +
+	"\x18withdraw_hold_max_blocks\x18\xec\x01 \x01(\x04R\x15withdrawHoldMaxBlocks\x126\n" +
+	"\x17penalty_lock_max_blocks\x18\xed\x01 \x01(\x04R\x14penaltyLockMaxBlocks\x125\n" +
+	"\x16receipt_pending_blocks\x18\xee\x01 \x01(\x04R\x14receiptPendingBlocks\x12+\n" +
+	"\x11must_audit_orders\x18\xd1\x01 \x01(\rR\x0fmustAuditOrders\x122\n" +
+	"\x15must_audit_orders_max\x18\xd3\x01 \x01(\rR\x12mustAuditOrdersMax\x123\n" +
+	"\x15recheck_unpaid_orders\x18\xd4\x01 \x01(\rR\x13recheckUnpaidOrders\x12=\n" +
+	"\x1bmust_audit_network_max_open\x18\xd5\x01 \x01(\rR\x17mustAuditNetworkMaxOpen\x12?\n" +
+	"\x1crecheck_max_order_age_blocks\x18\xf0\x01 \x01(\x04R\x18recheckMaxOrderAgeBlocks\x126\n" +
+	"\x17recheck_hold_max_blocks\x18\xf1\x01 \x01(\x04R\x14recheckHoldMaxBlocks\x12F\n" +
+	"\x1frecheck_count_reference_reports\x18\xf2\x01 \x01(\rR\x1crecheckCountReferenceReports\x126\n" +
+	"\x17must_audit_decay_blocks\x18\xf3\x01 \x01(\x04R\x14mustAuditDecayBlocks\x12L\n" +
+	"\"recheck_unseated_reference_reports\x18\xf4\x01 \x01(\rR\x1frecheckUnseatedReferenceReports\x12-\n" +
+	"\x12timeout_fault_rule\x18\xf6\x01 \x01(\rR\x10timeoutFaultRule\x123\n" +
+	"\x15material_pause_blocks\x18\xf7\x01 \x01(\x04R\x13materialPauseBlocks\x12@\n" +
+	"\x1cmaterial_pause_window_blocks\x18\xf8\x01 \x01(\x04R\x19materialPauseWindowBlocks\x12:\n" +
+	"\x19material_pause_max_blocks\x18\xf9\x01 \x01(\x04R\x16materialPauseMaxBlocks\x12R\n" +
+	"&max_refused_receipt_records_per_period\x18\xfb\x01 \x01(\rR!maxRefusedReceiptRecordsPerPeriodJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x19verifier_miss_jail_blocksR#verifier_result_missing_jail_blocksR!verifier_miss_clear_success_count\"\xc0\b\n" +
 	"\x15EvidenceLimitParamsV1\x12A\n" +
 	"\x1dmax_evidence_retention_blocks\x18\x02 \x01(\x04R\x1amaxEvidenceRetentionBlocks\x12Y\n" +
 	"*max_infer_evidence_commitments_per_receipt\x18\x03 \x01(\rR%maxInferEvidenceCommitmentsPerReceipt\x12J\n" +
@@ -3551,7 +3843,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x1dstop_sequence_max_total_bytes\x18\x03 \x01(\rR\x19stopSequenceMaxTotalBytes\x12/\n" +
 	"\x14stop_token_max_items\x18\x04 \x01(\rR\x11stopTokenMaxItems\x12\x1a\n" +
 	"\ttop_k_max\x18\x05 \x01(\rR\atopKMax\x12*\n" +
-	"\x11max_output_tokens\x18\x06 \x01(\x04R\x0fmaxOutputTokens\"\xf8\x06\n" +
+	"\x11max_output_tokens\x18\x06 \x01(\x04R\x0fmaxOutputTokens\"\xb7\a\n" +
 	"\x0fTaskFeeParamsV1\x12(\n" +
 	"\x10fee_rule_version\x18\x01 \x01(\x04R\x0efeeRuleVersion\x120\n" +
 	"\x14maintenance_rate_bps\x18\x02 \x01(\rR\x12maintenanceRateBps\x12,\n" +
@@ -3568,7 +3860,8 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x16renewal_window_seconds\x18\f \x01(\x04R\x14renewalWindowSeconds\x12?\n" +
 	"\x12renewal_max_amount\x18\r \x01(\v2\x11.shared.v1.AmountR\x10renewalMaxAmount\x12@\n" +
 	"\x1cimmediate_settlement_enabled\x18\x0e \x01(\bR\x1aimmediateSettlementEnabled\x124\n" +
-	"\x16immediate_exposure_bps\x18\x0f \x01(\rR\x14immediateExposureBps\"\xdb\x05\n" +
+	"\x16immediate_exposure_bps\x18\x0f \x01(\rR\x14immediateExposureBps\x12=\n" +
+	"\x1bquota_retry_interval_blocks\x18\x10 \x01(\x04R\x18quotaRetryIntervalBlocks\"\xdb\x05\n" +
 	"\x11ChallengeParamsV1\x12(\n" +
 	"\x10max_verify_round\x18\x01 \x01(\rR\x0emaxVerifyRound\x124\n" +
 	"\x17max_open_round_per_task\x18\x02 \x01(\rR\x13maxOpenRoundPerTask\x128\n" +
@@ -3582,7 +3875,7 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x14commit_window_blocks\x18\n" +
 	" \x01(\x04R\x12commitWindowBlocks\x120\n" +
 	"\x14reveal_window_blocks\x18\v \x01(\x04R\x12revealWindowBlocks\x12E\n" +
-	" max_round_effect_items_per_block\x18\f \x01(\rR\x1bmaxRoundEffectItemsPerBlock\"\x8e\x0f\n" +
+	" max_round_effect_items_per_block\x18\f \x01(\rR\x1bmaxRoundEffectItemsPerBlock\"\xd4\x10\n" +
 	"\x10DispatchParamsV1\x124\n" +
 	"\x16record_deadline_blocks\x18\x01 \x01(\x04R\x14recordDeadlineBlocks\x12D\n" +
 	"\x1fmax_dispatch_entries_per_record\x18\x02 \x01(\rR\x1bmaxDispatchEntriesPerRecord\x129\n" +
@@ -3611,7 +3904,10 @@ const file_task_v1_params_proto_rawDesc = "" +
 	"\x14accept_expiry_blocks\x18\x18 \x01(\x04R\x12acceptExpiryBlocks\x12=\n" +
 	"\x1bworker_record_window_blocks\x18\x19 \x01(\x04R\x18workerRecordWindowBlocks\x12(\n" +
 	"\x10full_walk_height\x18\x1f \x01(\x04R\x0efullWalkHeight\x12\\\n" +
-	"\x1ainput_attestation_schedule\x18  \x03(\v2\x1e.task.v1.InputAttestationRowV1R\x18inputAttestationSchedule\"\x80\x02\n" +
+	"\x1ainput_attestation_schedule\x18  \x03(\v2\x1e.task.v1.InputAttestationRowV1R\x18inputAttestationSchedule\x12G\n" +
+	" unbonding_claim_exclusion_height\x18! \x01(\x04R\x1dunbondingClaimExclusionHeight\x12;\n" +
+	"\x1aworker_claim_window_blocks\x18\" \x01(\x04R\x17workerClaimWindowBlocks\x12>\n" +
+	"\x1cmax_worker_claims_per_window\x18# \x01(\rR\x18maxWorkerClaimsPerWindow\"\x80\x02\n" +
 	"\x15InputAttestationRowV1\x12)\n" +
 	"\x10effective_height\x18\x01 \x01(\x04R\x0feffectiveHeight\x12\x12\n" +
 	"\x04mode\x18\x02 \x01(\rR\x04mode\x122\n" +

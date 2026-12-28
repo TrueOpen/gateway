@@ -5,12 +5,14 @@ package task.v1;
 import "task/v1/anchor.proto";
 import "task/v1/anchor_panel.proto";
 import "task/v1/fee_rule_5.proto";
+import "task/v1/penalty.proto";
 import "task/v1/query_dispatch.proto";
 import "task/v1/query_session.proto";
 import "task/v1/query_settlement_build.proto";
 import "task/v1/query_task.proto";
 import "task/v1/query_v1_material.proto";
 import "task/v1/v1_audit.proto";
+import "task/v1/v1_recheck.proto";
 
 option go_package = "github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1";
 
@@ -169,9 +171,22 @@ service Query {
   // GatewayStanding returns the heights at which a gateway could not record
   // orders. NotFound when the chain keeps no row for it.
   rpc GatewayStanding(QueryGatewayStandingRequest) returns (QueryGatewayStandingResponse);
+  // QuotaOvercharge returns the refund state of one task whose channel quota could
+  // not be read.
+  rpc QuotaOvercharge(QueryQuotaOverchargeRequest) returns (QueryQuotaOverchargeResponse);
+  // PenaltyHoldCount returns how many holds of an account ran out undecided.
+  rpc PenaltyHoldCount(QueryPenaltyHoldCountRequest) returns (QueryPenaltyHoldCountResponse);
   // GatewayReceiptCounts returns how the receipts of a gateway's orders reached
   // the chain, by settlement period in ascending order.
   rpc GatewayReceiptCounts(QueryGatewayReceiptCountsRequest) returns (QueryGatewayReceiptCountsResponse);
+  // RecheckOrder returns the recheck row of one order. NotFound when the chain
+  // keeps none.
+  rpc RecheckOrder(QueryRecheckOrderRequest) returns (QueryRecheckOrderResponse);
+  // WorkerRecheck returns a Worker's forced audits and its open rechecks.
+  rpc WorkerRecheck(QueryWorkerRecheckRequest) returns (QueryWorkerRecheckResponse);
+  // WorkerRefusedReceipts returns how many receipts of a Worker were refused and
+  // recorded, by settlement period in ascending order.
+  rpc WorkerRefusedReceipts(QueryWorkerRefusedReceiptsRequest) returns (QueryWorkerRefusedReceiptsResponse);
 }
 
 // Fresh Phase 0 has no settlement preview, challenge-id, proof, opening, or

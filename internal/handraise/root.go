@@ -119,6 +119,18 @@ func (r *Registry) IssueRoot(ctx context.Context) (*IssuedRoot, error) {
 		r.mu.Unlock()
 		rule2, hardBlocked = r.opts.HardBlocker.HardBlocked(ctx, snapshot)
 	}
+	var outOfService map[string]bool
+	if r.opts.Service != nil {
+		r.mu.Lock()
+		operators := make([]string, 0, len(r.current))
+		for op, h := range r.current {
+			if !r.expiredLocked(h, height) {
+				operators = append(operators, op)
+			}
+		}
+		r.mu.Unlock()
+		outOfService = r.opts.Service.OutOfService(ctx, operators)
+	}
 	// The reads above take a chain query per holder, seconds when the node is slow. The root holds
 	// the handraises collected below, so it carries the height of now, not the one before the reads:
 	// a round opened meanwhile bound the previous root, and a root two blocks below that order's
@@ -137,7 +149,7 @@ func (r *Registry) IssueRoot(ctx context.Context) (*IssuedRoot, error) {
 		return nil, fmt.Errorf("%w: root height %d, effective height %d", ErrBuilderCutoverUnseen, height, rotation.EffectiveHeight)
 	}
 	r.invalidateLocked(unusable)
-	entries, traces := r.collectLocked(height, pending, rule2, hardBlocked)
+	entries, traces := r.collectLocked(height, pending, rule2, hardBlocked, outOfService)
 	r.mu.Unlock()
 
 	leaves, digests, err := buildLeaves(entries)
@@ -403,7 +415,7 @@ type entry struct {
 // collectLocked drops expired handraises and ended suspensions, then returns every held handraise
 // with its decision (rotationPending names the operators whose CORTEX key rotation is pending) and
 // takes the pending invalid-handraise traces.
-func (r *Registry) collectLocked(height uint64, rotationPending map[string]bool, rule2 bool, hardBlocked map[string]bool) ([]entry, map[string]*held) {
+func (r *Registry) collectLocked(height uint64, rotationPending map[string]bool, rule2 bool, hardBlocked, outOfService map[string]bool) ([]entry, map[string]*held) {
 	var drop []string
 	for operator, h := range r.current {
 		if r.expiredLocked(h, height) {
@@ -422,6 +434,9 @@ func (r *Registry) collectLocked(height uint64, rotationPending map[string]bool,
 	entries := make([]entry, 0, len(r.current)+len(r.invalid))
 	for operator, h := range r.current {
 		admitted, reason, rtt := r.decisionLocked(operator, height, rotationPending[operator], rule2, hardBlocked[operator])
+		if admitted && outOfService[operator] {
+			admitted, reason, rtt = false, reasonInvalid, 0
+		}
 		entries = append(entries, entry{h: h, admitted: admitted, reason: reason, rtt: rtt})
 	}
 	traces := r.invalid

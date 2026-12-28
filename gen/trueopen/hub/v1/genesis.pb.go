@@ -166,8 +166,12 @@ type GenesisState struct {
 	// fee-free allowances.
 	TxPolicy       *TxPolicyState        `protobuf:"bytes,126,opt,name=tx_policy,json=txPolicy,proto3" json:"tx_policy,omitempty"`
 	ProtocolQuotas []*ProtocolQuotaState `protobuf:"bytes,127,rep,name=protocol_quotas,json=protocolQuotas,proto3" json:"protocol_quotas,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Unset on a chain that never refunded an over-quota fee.
+	OverchargeRefundYear *OverchargeRefundYearState `protobuf:"bytes,128,opt,name=overcharge_refund_year,json=overchargeRefundYear,proto3" json:"overcharge_refund_year,omitempty"`
+	// Admission checks, ascending by (operator_address, model_id).
+	AdmissionChecks []*AdmissionCheckState `protobuf:"bytes,131,rep,name=admission_checks,json=admissionChecks,proto3" json:"admission_checks,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GenesisState) Reset() {
@@ -767,11 +771,25 @@ func (x *GenesisState) GetProtocolQuotas() []*ProtocolQuotaState {
 	return nil
 }
 
+func (x *GenesisState) GetOverchargeRefundYear() *OverchargeRefundYearState {
+	if x != nil {
+		return x.OverchargeRefundYear
+	}
+	return nil
+}
+
+func (x *GenesisState) GetAdmissionChecks() []*AdmissionCheckState {
+	if x != nil {
+		return x.AdmissionChecks
+	}
+	return nil
+}
+
 var File_hub_v1_genesis_proto protoreflect.FileDescriptor
 
 const file_hub_v1_genesis_proto_rawDesc = "" +
 	"\n" +
-	"\x14hub/v1/genesis.proto\x12\x06hub.v1\x1a\x13hub/v1/beacon.proto\x1a\x13hub/v1/bridge.proto\x1a\x14hub/v1/builder.proto\x1a\x1bhub/v1/candidate_pool.proto\x1a\x1ahub/v1/daily_support.proto\x1a\x15hub/v1/dispatch.proto\x1a\x1dhub/v1/emergency_freeze.proto\x1a\x12hub/v1/fault.proto\x1a hub/v1/model_profile_state.proto\x1a\x1ahub/v1/msg_tx_policy.proto\x1a\x13hub/v1/params.proto\x1a!hub/v1/participant_identity.proto\x1a\x18hub/v1/performance.proto\x1a\x13hub/v1/reward.proto\x1a\x19hub/v1/service_bond.proto\x1a\x15hub/v1/treasury.proto\x1a\x10hub/v1/vrf.proto\"\xc44\n" +
+	"\x14hub/v1/genesis.proto\x12\x06hub.v1\x1a\x16hub/v1/admission.proto\x1a\x13hub/v1/beacon.proto\x1a\x13hub/v1/bridge.proto\x1a\x14hub/v1/builder.proto\x1a\x1bhub/v1/candidate_pool.proto\x1a\x1ahub/v1/daily_support.proto\x1a\x15hub/v1/dispatch.proto\x1a\x1dhub/v1/emergency_freeze.proto\x1a\x12hub/v1/fault.proto\x1a hub/v1/model_profile_state.proto\x1a\x1ahub/v1/msg_tx_policy.proto\x1a\x13hub/v1/params.proto\x1a!hub/v1/participant_identity.proto\x1a\x18hub/v1/performance.proto\x1a\x13hub/v1/reward.proto\x1a\x19hub/v1/service_bond.proto\x1a\x15hub/v1/treasury.proto\x1a\x10hub/v1/vrf.proto\"\xe75\n" +
 	"\fGenesisState\x12+\n" +
 	"\x06params\x18\x01 \x01(\v2\x13.hub.v1.HubParamsV2R\x06params\x12;\n" +
 	"\vparams_meta\x18\x02 \x01(\v2\x1a.hub.v1.HubParamsMetaStateR\n" +
@@ -856,7 +874,9 @@ const file_hub_v1_genesis_proto_rawDesc = "" +
 	"\x13treasury_spend_year\x18| \x01(\v2\x1e.hub.v1.TreasurySpendYearStateR\x11treasurySpendYear\x12?\n" +
 	"\x1cnext_treasury_spend_sequence\x18} \x01(\x04R\x19nextTreasurySpendSequence\x122\n" +
 	"\ttx_policy\x18~ \x01(\v2\x15.hub.v1.TxPolicyStateR\btxPolicy\x12C\n" +
-	"\x0fprotocol_quotas\x18\x7f \x03(\v2\x1a.hub.v1.ProtocolQuotaStateR\x0eprotocolQuotasJ\x04\b\x17\x10\x18J\x04\bl\x10mR\x15builder_contributionsR\x12service_key_proofsB5Z3github.com/TrueOpen/nexus/gen/trueopen/hub/v1;hubv1b\x06proto3"
+	"\x0fprotocol_quotas\x18\x7f \x03(\v2\x1a.hub.v1.ProtocolQuotaStateR\x0eprotocolQuotas\x12X\n" +
+	"\x16overcharge_refund_year\x18\x80\x01 \x01(\v2!.hub.v1.OverchargeRefundYearStateR\x14overchargeRefundYear\x12G\n" +
+	"\x10admission_checks\x18\x83\x01 \x03(\v2\x1b.hub.v1.AdmissionCheckStateR\x0fadmissionChecksJ\x04\b\x17\x10\x18J\x04\bl\x10mR\x15builder_contributionsR\x12service_key_proofsB5Z3github.com/TrueOpen/nexus/gen/trueopen/hub/v1;hubv1b\x06proto3"
 
 var (
 	file_hub_v1_genesis_proto_rawDescOnce sync.Once
@@ -953,6 +973,8 @@ var file_hub_v1_genesis_proto_goTypes = []any{
 	(*TreasurySpendYearState)(nil),               // 78: hub.v1.TreasurySpendYearState
 	(*TxPolicyState)(nil),                        // 79: hub.v1.TxPolicyState
 	(*ProtocolQuotaState)(nil),                   // 80: hub.v1.ProtocolQuotaState
+	(*OverchargeRefundYearState)(nil),            // 81: hub.v1.OverchargeRefundYearState
+	(*AdmissionCheckState)(nil),                  // 82: hub.v1.AdmissionCheckState
 }
 var file_hub_v1_genesis_proto_depIdxs = []int32{
 	1,  // 0: hub.v1.GenesisState.params:type_name -> hub.v1.HubParamsV2
@@ -1035,11 +1057,13 @@ var file_hub_v1_genesis_proto_depIdxs = []int32{
 	78, // 77: hub.v1.GenesisState.treasury_spend_year:type_name -> hub.v1.TreasurySpendYearState
 	79, // 78: hub.v1.GenesisState.tx_policy:type_name -> hub.v1.TxPolicyState
 	80, // 79: hub.v1.GenesisState.protocol_quotas:type_name -> hub.v1.ProtocolQuotaState
-	80, // [80:80] is the sub-list for method output_type
-	80, // [80:80] is the sub-list for method input_type
-	80, // [80:80] is the sub-list for extension type_name
-	80, // [80:80] is the sub-list for extension extendee
-	0,  // [0:80] is the sub-list for field type_name
+	81, // 80: hub.v1.GenesisState.overcharge_refund_year:type_name -> hub.v1.OverchargeRefundYearState
+	82, // 81: hub.v1.GenesisState.admission_checks:type_name -> hub.v1.AdmissionCheckState
+	82, // [82:82] is the sub-list for method output_type
+	82, // [82:82] is the sub-list for method input_type
+	82, // [82:82] is the sub-list for extension type_name
+	82, // [82:82] is the sub-list for extension extendee
+	0,  // [0:82] is the sub-list for field type_name
 }
 
 func init() { file_hub_v1_genesis_proto_init() }
@@ -1047,6 +1071,7 @@ func file_hub_v1_genesis_proto_init() {
 	if File_hub_v1_genesis_proto != nil {
 		return
 	}
+	file_hub_v1_admission_proto_init()
 	file_hub_v1_beacon_proto_init()
 	file_hub_v1_bridge_proto_init()
 	file_hub_v1_builder_proto_init()

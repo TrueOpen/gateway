@@ -18,7 +18,7 @@ import (
 // Moving to a new wire release means re-running the tool, regenerating, and updating this value.
 func TestNodeMirrorDescriptorFingerprint(t *testing.T) {
 	got, summary := protofingerprint.Descriptor("hub/v1/", "shared/v1/", "task/v1/")
-	const want = "d890327be5e51c81a5d075a7c18827a73582c502bbe55d22b7e523ee06895c36"
+	const want = "87d702429fb9efcfbc8833116264b06c3e537e20c13ebc0f06d44bca90c66247"
 	if got != want {
 		t.Fatalf("Node mirror descriptor fingerprint = %s, want %s (messages=%d enums=%d methods=%d)", got, want, summary.Messages, summary.Enums, summary.Methods)
 	}
@@ -336,11 +336,13 @@ func TestNodeOperatorIdentityFieldContract(t *testing.T) {
 		{message: "hub.v1.BuilderState", number: 14, name: "previous_retired_height", kind: protoreflect.Uint64Kind},
 		// 15 is the explicit emergency-revoke cutoff of a REVOKED current key.
 		{message: "hub.v1.BuilderState", number: 15, name: "revoked_height", kind: protoreflect.Uint64Kind},
-		{message: "hub.v1.BuilderState", number: 16, absent: true},
+		{message: "hub.v1.BuilderState", number: 16, name: "previous_key_revoked", kind: protoreflect.BoolKind},
+		{message: "hub.v1.BuilderState", number: 17, absent: true},
 		{message: "hub.v1.CortexNodeState", number: 13, name: "previous_service_pubkey", kind: protoreflect.BytesKind},
 		{message: "hub.v1.CortexNodeState", number: 15, name: "previous_retired_height", kind: protoreflect.Uint64Kind},
 		{message: "hub.v1.CortexNodeState", number: 16, name: "revoked_height", kind: protoreflect.Uint64Kind},
-		{message: "hub.v1.CortexNodeState", number: 17, absent: true},
+		{message: "hub.v1.CortexNodeState", number: 17, name: "previous_key_revoked", kind: protoreflect.BoolKind},
+		{message: "hub.v1.CortexNodeState", number: 18, absent: true},
 		{message: "hub.v1.MsgUpdateServiceDescriptor", number: 1, name: "participant_type", kind: protoreflect.EnumKind},
 		{message: "hub.v1.MsgUpdateServiceDescriptor", number: 3, name: "descriptor", kind: protoreflect.MessageKind},
 		{message: "hub.v1.MsgUpdateServiceDescriptor", number: 4, name: "operator_address", kind: protoreflect.StringKind},
@@ -357,7 +359,8 @@ func TestNodeOperatorIdentityFieldContract(t *testing.T) {
 		{message: "hub.v1.CurrentServiceKeyViewV1", number: 12, name: "previous_retired_height", kind: protoreflect.Uint64Kind},
 		// 13 is the explicit emergency-revoke cutoff of a REVOKED current key.
 		{message: "hub.v1.CurrentServiceKeyViewV1", number: 13, name: "revoked_height", kind: protoreflect.Uint64Kind},
-		{message: "hub.v1.CurrentServiceKeyViewV1", number: 14, absent: true},
+		{message: "hub.v1.CurrentServiceKeyViewV1", number: 14, name: "previous_key_revoked", kind: protoreflect.BoolKind},
+		{message: "hub.v1.CurrentServiceKeyViewV1", number: 15, absent: true},
 		{message: "hub.v1.PendingServiceKeyRotationState", number: 8, absent: true},
 		{message: "hub.v1.ServiceDescriptorState", number: 2, name: "operator_address", kind: protoreflect.StringKind},
 		{message: "hub.v1.ServiceDescriptorState", number: 6, name: "descriptor_hash", kind: protoreflect.BytesKind},

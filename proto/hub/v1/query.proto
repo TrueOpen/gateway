@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package hub.v1;
 
+import "hub/v1/admission.proto";
 import "hub/v1/dispatch.proto";
 import "hub/v1/msg_tx_policy.proto";
 import "hub/v1/query_bridge.proto";
@@ -127,6 +128,11 @@ service Query {
   rpc TxPolicy(QueryTxPolicyRequest) returns (QueryTxPolicyResponse);
   // ProtocolQuota returns what is left of an account's fee-free gas allowance.
   rpc ProtocolQuota(QueryProtocolQuotaRequest) returns (QueryProtocolQuotaResponse);
+
+  // AdmissionCheck returns the admission check of one Worker and model.
+  rpc AdmissionCheck(QueryAdmissionCheckRequest) returns (QueryAdmissionCheckResponse);
+  // AdmissionChecks pages the admission checks of one status.
+  rpc AdmissionChecks(QueryAdmissionChecksRequest) returns (QueryAdmissionChecksResponse);
 }
 
 // De-registered on purpose (no alias, no compatibility projection):

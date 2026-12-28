@@ -94,8 +94,13 @@ type V1AuditMaterialViewV1 struct {
 	// Active reference Verifiers registered for the panel's model and
 	// environment class (at most 64), when a panel exists.
 	ReferenceVerifiers []string `protobuf:"bytes,11,rep,name=reference_verifiers,json=referenceVerifiers,proto3" json:"reference_verifiers,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The order is not sampled and a recheck can still audit it, or already holds
+	// it: the Worker keeps what the bundle is built from. False for good once the
+	// order's earnings are paid or lost, and always while recheck_unpaid_orders is
+	// zero in the parameters of the order.
+	RecheckPossible bool `protobuf:"varint,12,opt,name=recheck_possible,json=recheckPossible,proto3" json:"recheck_possible,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *V1AuditMaterialViewV1) Reset() {
@@ -203,6 +208,13 @@ func (x *V1AuditMaterialViewV1) GetReferenceVerifiers() []string {
 		return x.ReferenceVerifiers
 	}
 	return nil
+}
+
+func (x *V1AuditMaterialViewV1) GetRecheckPossible() bool {
+	if x != nil {
+		return x.RecheckPossible
+	}
+	return false
 }
 
 // QueryV1AuditMaterialResponse answers QueryV1AuditMaterialRequest. An unknown
@@ -1502,13 +1514,103 @@ func (x *QueryGatewayReceiptCountsResponse) GetCounts() []*GatewayReceiptCountSt
 	return nil
 }
 
+// QueryWorkerRefusedReceiptsRequest selects one Worker.
+type QueryWorkerRefusedReceiptsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Worker        string                 `protobuf:"bytes,1,opt,name=worker,proto3" json:"worker,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryWorkerRefusedReceiptsRequest) Reset() {
+	*x = QueryWorkerRefusedReceiptsRequest{}
+	mi := &file_task_v1_query_v1_material_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryWorkerRefusedReceiptsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryWorkerRefusedReceiptsRequest) ProtoMessage() {}
+
+func (x *QueryWorkerRefusedReceiptsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_task_v1_query_v1_material_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryWorkerRefusedReceiptsRequest.ProtoReflect.Descriptor instead.
+func (*QueryWorkerRefusedReceiptsRequest) Descriptor() ([]byte, []int) {
+	return file_task_v1_query_v1_material_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *QueryWorkerRefusedReceiptsRequest) GetWorker() string {
+	if x != nil {
+		return x.Worker
+	}
+	return ""
+}
+
+// QueryWorkerRefusedReceiptsResponse returns the periods the chain still keeps.
+type QueryWorkerRefusedReceiptsResponse struct {
+	state         protoimpl.MessageState            `protogen:"open.v1"`
+	Counts        []*WorkerRefusedReceiptCountState `protobuf:"bytes,1,rep,name=counts,proto3" json:"counts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryWorkerRefusedReceiptsResponse) Reset() {
+	*x = QueryWorkerRefusedReceiptsResponse{}
+	mi := &file_task_v1_query_v1_material_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryWorkerRefusedReceiptsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryWorkerRefusedReceiptsResponse) ProtoMessage() {}
+
+func (x *QueryWorkerRefusedReceiptsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_task_v1_query_v1_material_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryWorkerRefusedReceiptsResponse.ProtoReflect.Descriptor instead.
+func (*QueryWorkerRefusedReceiptsResponse) Descriptor() ([]byte, []int) {
+	return file_task_v1_query_v1_material_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *QueryWorkerRefusedReceiptsResponse) GetCounts() []*WorkerRefusedReceiptCountState {
+	if x != nil {
+		return x.Counts
+	}
+	return nil
+}
+
 var File_task_v1_query_v1_material_proto protoreflect.FileDescriptor
 
 const file_task_v1_query_v1_material_proto_rawDesc = "" +
 	"\n" +
 	"\x1ftask/v1/query_v1_material.proto\x12\atask.v1\x1a\x1dshared/v1/model_profile.proto\x1a\x16task/v1/v1_audit.proto\x1a\x1ctask/v1/v1_consequence.proto\x1a\x16task/v1/v1_panel.proto\x1a\x17task/v1/v1_wiring.proto\"6\n" +
 	"\x1bQueryV1AuditMaterialRequest\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\fR\x06taskId\"\xcc\x03\n" +
+	"\atask_id\x18\x01 \x01(\fR\x06taskId\"\xf7\x03\n" +
 	"\x15V1AuditMaterialViewV1\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\fR\x06taskId\x12\x1f\n" +
 	"\vaudit_known\x18\x02 \x01(\bR\n" +
@@ -1525,7 +1627,8 @@ const file_task_v1_query_v1_material_proto_rawDesc = "" +
 	"\bmaterial\x18\t \x01(\v2\x1a.task.v1.MaterialLockStateR\bmaterial\x125\n" +
 	"\x05panel\x18\n" +
 	" \x01(\v2\x1f.task.v1.V1PanelAssignmentStateR\x05panel\x12/\n" +
-	"\x13reference_verifiers\x18\v \x03(\tR\x12referenceVerifiers\"R\n" +
+	"\x13reference_verifiers\x18\v \x03(\tR\x12referenceVerifiers\x12)\n" +
+	"\x10recheck_possible\x18\f \x01(\bR\x0frecheckPossible\"R\n" +
 	"\x1cQueryV1AuditMaterialResponse\x122\n" +
 	"\x04view\x18\x01 \x01(\v2\x1e.task.v1.V1AuditMaterialViewV1R\x04view\"C\n" +
 	"\x1cQueryV1DrawHeightSeedRequest\x12#\n" +
@@ -1598,7 +1701,11 @@ const file_task_v1_query_v1_material_proto_rawDesc = "" +
 	" QueryGatewayReceiptCountsRequest\x12'\n" +
 	"\x0fbuilder_address\x18\x01 \x01(\tR\x0ebuilderAddress\"^\n" +
 	"!QueryGatewayReceiptCountsResponse\x129\n" +
-	"\x06counts\x18\x01 \x03(\v2!.task.v1.GatewayReceiptCountStateR\x06countsB7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
+	"\x06counts\x18\x01 \x03(\v2!.task.v1.GatewayReceiptCountStateR\x06counts\";\n" +
+	"!QueryWorkerRefusedReceiptsRequest\x12\x16\n" +
+	"\x06worker\x18\x01 \x01(\tR\x06worker\"e\n" +
+	"\"QueryWorkerRefusedReceiptsResponse\x12?\n" +
+	"\x06counts\x18\x01 \x03(\v2'.task.v1.WorkerRefusedReceiptCountStateR\x06countsB7Z5github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1b\x06proto3"
 
 var (
 	file_task_v1_query_v1_material_proto_rawDescOnce sync.Once
@@ -1612,7 +1719,7 @@ func file_task_v1_query_v1_material_proto_rawDescGZIP() []byte {
 	return file_task_v1_query_v1_material_proto_rawDescData
 }
 
-var file_task_v1_query_v1_material_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_task_v1_query_v1_material_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_task_v1_query_v1_material_proto_goTypes = []any{
 	(*QueryV1AuditMaterialRequest)(nil),        // 0: task.v1.QueryV1AuditMaterialRequest
 	(*V1AuditMaterialViewV1)(nil),              // 1: task.v1.V1AuditMaterialViewV1
@@ -1639,40 +1746,44 @@ var file_task_v1_query_v1_material_proto_goTypes = []any{
 	(*QueryGatewayStandingResponse)(nil),       // 22: task.v1.QueryGatewayStandingResponse
 	(*QueryGatewayReceiptCountsRequest)(nil),   // 23: task.v1.QueryGatewayReceiptCountsRequest
 	(*QueryGatewayReceiptCountsResponse)(nil),  // 24: task.v1.QueryGatewayReceiptCountsResponse
-	(AuditConclusionV1)(0),                     // 25: task.v1.AuditConclusionV1
-	(*MaterialLockState)(nil),                  // 26: task.v1.MaterialLockState
-	(*V1PanelAssignmentState)(nil),             // 27: task.v1.V1PanelAssignmentState
-	(*DrawHeightSeedState)(nil),                // 28: task.v1.DrawHeightSeedState
-	(*V1HolderDisputeStatsState)(nil),          // 29: task.v1.V1HolderDisputeStatsState
-	(*OperatorEnvClassState)(nil),              // 30: task.v1.OperatorEnvClassState
-	(*V1PanelVoteState)(nil),                   // 31: task.v1.V1PanelVoteState
-	(v1.TaskType)(0),                           // 32: shared.v1.TaskType
-	(*OutagePauseClockState)(nil),              // 33: task.v1.OutagePauseClockState
-	(*V1ManualOutageDeclarationState)(nil),     // 34: task.v1.V1ManualOutageDeclarationState
-	(*GatewayStandingState)(nil),               // 35: task.v1.GatewayStandingState
-	(*GatewayReceiptCountState)(nil),           // 36: task.v1.GatewayReceiptCountState
+	(*QueryWorkerRefusedReceiptsRequest)(nil),  // 25: task.v1.QueryWorkerRefusedReceiptsRequest
+	(*QueryWorkerRefusedReceiptsResponse)(nil), // 26: task.v1.QueryWorkerRefusedReceiptsResponse
+	(AuditConclusionV1)(0),                     // 27: task.v1.AuditConclusionV1
+	(*MaterialLockState)(nil),                  // 28: task.v1.MaterialLockState
+	(*V1PanelAssignmentState)(nil),             // 29: task.v1.V1PanelAssignmentState
+	(*DrawHeightSeedState)(nil),                // 30: task.v1.DrawHeightSeedState
+	(*V1HolderDisputeStatsState)(nil),          // 31: task.v1.V1HolderDisputeStatsState
+	(*OperatorEnvClassState)(nil),              // 32: task.v1.OperatorEnvClassState
+	(*V1PanelVoteState)(nil),                   // 33: task.v1.V1PanelVoteState
+	(v1.TaskType)(0),                           // 34: shared.v1.TaskType
+	(*OutagePauseClockState)(nil),              // 35: task.v1.OutagePauseClockState
+	(*V1ManualOutageDeclarationState)(nil),     // 36: task.v1.V1ManualOutageDeclarationState
+	(*GatewayStandingState)(nil),               // 37: task.v1.GatewayStandingState
+	(*GatewayReceiptCountState)(nil),           // 38: task.v1.GatewayReceiptCountState
+	(*WorkerRefusedReceiptCountState)(nil),     // 39: task.v1.WorkerRefusedReceiptCountState
 }
 var file_task_v1_query_v1_material_proto_depIdxs = []int32{
-	25, // 0: task.v1.V1AuditMaterialViewV1.conclusion:type_name -> task.v1.AuditConclusionV1
-	26, // 1: task.v1.V1AuditMaterialViewV1.material:type_name -> task.v1.MaterialLockState
-	27, // 2: task.v1.V1AuditMaterialViewV1.panel:type_name -> task.v1.V1PanelAssignmentState
+	27, // 0: task.v1.V1AuditMaterialViewV1.conclusion:type_name -> task.v1.AuditConclusionV1
+	28, // 1: task.v1.V1AuditMaterialViewV1.material:type_name -> task.v1.MaterialLockState
+	29, // 2: task.v1.V1AuditMaterialViewV1.panel:type_name -> task.v1.V1PanelAssignmentState
 	1,  // 3: task.v1.QueryV1AuditMaterialResponse.view:type_name -> task.v1.V1AuditMaterialViewV1
-	28, // 4: task.v1.QueryV1DrawHeightSeedResponse.seed:type_name -> task.v1.DrawHeightSeedState
-	29, // 5: task.v1.QueryV1MaterialHolderStatsResponse.stats:type_name -> task.v1.V1HolderDisputeStatsState
-	30, // 6: task.v1.QueryOperatorEnvClassResponse.state:type_name -> task.v1.OperatorEnvClassState
+	30, // 4: task.v1.QueryV1DrawHeightSeedResponse.seed:type_name -> task.v1.DrawHeightSeedState
+	31, // 5: task.v1.QueryV1MaterialHolderStatsResponse.stats:type_name -> task.v1.V1HolderDisputeStatsState
+	32, // 6: task.v1.QueryOperatorEnvClassResponse.state:type_name -> task.v1.OperatorEnvClassState
 	10, // 7: task.v1.QueryV1DispatchPausesResponse.pauses:type_name -> task.v1.V1DispatchPauseEntryV1
 	13, // 8: task.v1.QueryV1VerifierTasksResponse.tasks:type_name -> task.v1.V1VerifierTaskEntryV1
-	31, // 9: task.v1.QueryV1PanelVoteResponse.vote:type_name -> task.v1.V1PanelVoteState
-	32, // 10: task.v1.QueryV1TaskBillingInputsResponse.task_type:type_name -> shared.v1.TaskType
-	33, // 11: task.v1.QueryV1OutageClockResponse.clock:type_name -> task.v1.OutagePauseClockState
-	34, // 12: task.v1.QueryV1OutageClockResponse.declarations:type_name -> task.v1.V1ManualOutageDeclarationState
-	35, // 13: task.v1.QueryGatewayStandingResponse.standing:type_name -> task.v1.GatewayStandingState
-	36, // 14: task.v1.QueryGatewayReceiptCountsResponse.counts:type_name -> task.v1.GatewayReceiptCountState
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	33, // 9: task.v1.QueryV1PanelVoteResponse.vote:type_name -> task.v1.V1PanelVoteState
+	34, // 10: task.v1.QueryV1TaskBillingInputsResponse.task_type:type_name -> shared.v1.TaskType
+	35, // 11: task.v1.QueryV1OutageClockResponse.clock:type_name -> task.v1.OutagePauseClockState
+	36, // 12: task.v1.QueryV1OutageClockResponse.declarations:type_name -> task.v1.V1ManualOutageDeclarationState
+	37, // 13: task.v1.QueryGatewayStandingResponse.standing:type_name -> task.v1.GatewayStandingState
+	38, // 14: task.v1.QueryGatewayReceiptCountsResponse.counts:type_name -> task.v1.GatewayReceiptCountState
+	39, // 15: task.v1.QueryWorkerRefusedReceiptsResponse.counts:type_name -> task.v1.WorkerRefusedReceiptCountState
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_task_v1_query_v1_material_proto_init() }
@@ -1690,7 +1801,7 @@ func file_task_v1_query_v1_material_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_task_v1_query_v1_material_proto_rawDesc), len(file_task_v1_query_v1_material_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

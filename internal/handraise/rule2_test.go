@@ -80,3 +80,33 @@ func TestHardBlockerReplacesLegacySuspensionUnderRule2(t *testing.T) {
 		t.Fatalf("rule 2 should bypass legacy suspension on good, got reason=%v", leaf.GetAdmitRejectReason())
 	}
 }
+
+type fakeServiceStatus map[string]bool
+
+func (f fakeServiceStatus) OutOfService(context.Context, []string) map[string]bool { return f }
+
+func TestOperatorOutOfServiceIsNotAdmitted(t *testing.T) {
+	e := newEnv(t)
+	left := e.addCortex(0x21, 1)
+	serving := e.addCortex(0x22, 2)
+	e.mustAccept(left, e.handraise(left, 100, 1))
+	e.mustAccept(serving, e.handraise(serving, 100, 1))
+	status := fakeServiceStatus{left.operator(): true}
+	e.reg.opts.Service = status
+	root := e.mustIssue()
+	if len(root.Leaves) != 2 {
+		t.Fatalf("%d leaves, want one per held handraise", len(root.Leaves))
+	}
+	for _, leaf := range root.Leaves {
+		if leaf.GetHandraise().GetMember().GetOperatorAddress() == left.operator() && (leaf.GetAdmitted() || leaf.GetAdmitRejectReason() != reasonInvalid) {
+			t.Fatalf("leaf of the operator that left: admitted %v reason %v", leaf.GetAdmitted(), leaf.GetAdmitRejectReason())
+		}
+	}
+	if leaf := leafOf(t, root, serving.operator()); !leaf.GetAdmitted() {
+		t.Fatalf("leaf of the serving operator: reason %v", leaf.GetAdmitRejectReason())
+	}
+	delete(status, left.operator())
+	if leaf := leafOf(t, e.mustIssue(), left.operator()); !leaf.GetAdmitted() {
+		t.Fatalf("leaf of the operator back in service: reason %v", leaf.GetAdmitRejectReason())
+	}
+}

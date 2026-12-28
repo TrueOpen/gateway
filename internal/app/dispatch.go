@@ -278,6 +278,10 @@ func newDirectDispatch(d *directDispatch, deps directDispatchDeps) error {
 	if perf, ok := deps.Chain.(chaincli.PerformanceReader); ok {
 		hardBlocker = newPerformanceHardBlocker(deps.Config, perf, deps.Chain, time.Now)
 	}
+	var service handraise.ServiceStatus
+	if waived, ok := deps.Chain.(chaincli.WaivedBondReader); ok {
+		service = &serviceStatus{chain: deps.Chain, params: waived, now: time.Now}
+	}
 	registry, err := handraise.New(handraise.Options{
 		ChainID:        deps.ChainID,
 		BuilderAddress: deps.BuilderAddress,
@@ -291,6 +295,7 @@ func newDirectDispatch(d *directDispatch, deps directDispatchDeps) error {
 		Signer:      deps.Signer,
 		RTT:         deps.Streams,
 		HardBlocker: hardBlocker,
+		Service:     service,
 		Log:         d.log,
 	})
 	if err != nil {

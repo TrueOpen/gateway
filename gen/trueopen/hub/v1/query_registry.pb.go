@@ -2668,8 +2668,10 @@ type CurrentServiceKeyViewV1 struct {
 	PreviousRetiredHeight             *uint64 `protobuf:"varint,12,opt,name=previous_retired_height,json=previousRetiredHeight,proto3,oneof" json:"previous_retired_height,omitempty"`
 	// Explicit current-key revoke cutoff, with presence matching its binding.
 	RevokedHeight *uint64 `protobuf:"varint,13,opt,name=revoked_height,json=revokedHeight,proto3,oneof" json:"revoked_height,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// How the previous generation ended, as stored in the participant's state.
+	PreviousKeyRevoked bool `protobuf:"varint,14,opt,name=previous_key_revoked,json=previousKeyRevoked,proto3" json:"previous_key_revoked,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CurrentServiceKeyViewV1) Reset() {
@@ -2802,6 +2804,13 @@ func (x *CurrentServiceKeyViewV1) GetRevokedHeight() uint64 {
 		return *x.RevokedHeight
 	}
 	return 0
+}
+
+func (x *CurrentServiceKeyViewV1) GetPreviousKeyRevoked() bool {
+	if x != nil {
+		return x.PreviousKeyRevoked
+	}
+	return false
 }
 
 type isCurrentServiceKeyViewV1_ParticipantStatus interface {
@@ -3901,7 +3910,7 @@ const file_hub_v1_query_registry_proto_rawDesc = "" +
 	"\x04page\x18\x02 \x01(\v2\x1d.shared.v1.QueryPageRequestV1R\x04page\"\x94\x01\n" +
 	"!QueryCandidatePoolMembersResponse\x12;\n" +
 	"\amembers\x18\x01 \x03(\v2!.hub.v1.CandidatePoolMemberViewV1R\amembers\x122\n" +
-	"\x04page\x18\x02 \x01(\v2\x1e.shared.v1.QueryPageResponseV1R\x04page\"\xfc\a\n" +
+	"\x04page\x18\x02 \x01(\v2\x1e.shared.v1.QueryPageResponseV1R\x04page\"\xae\b\n" +
 	"\x17CurrentServiceKeyViewV1\x12E\n" +
 	"\x10participant_type\x18\x01 \x01(\x0e2\x1a.shared.v1.ParticipantTypeR\x0fparticipantType\x12)\n" +
 	"\x10operator_address\x18\x02 \x01(\tR\x0foperatorAddress\x12'\n" +
@@ -3916,7 +3925,8 @@ const file_hub_v1_query_registry_proto_rawDesc = "" +
 	" \x01(\fH\x02R\x15previousServicePubkey\x88\x01\x01\x12T\n" +
 	"$previous_service_authorization_nonce\x18\v \x01(\x04H\x03R!previousServiceAuthorizationNonce\x88\x01\x01\x12;\n" +
 	"\x17previous_retired_height\x18\f \x01(\x04H\x04R\x15previousRetiredHeight\x88\x01\x01\x12*\n" +
-	"\x0erevoked_height\x18\r \x01(\x04H\x05R\rrevokedHeight\x88\x01\x01B\x14\n" +
+	"\x0erevoked_height\x18\r \x01(\x04H\x05R\rrevokedHeight\x88\x01\x01\x120\n" +
+	"\x14previous_key_revoked\x18\x0e \x01(\bR\x12previousKeyRevokedB\x14\n" +
 	"\x12participant_statusB\x13\n" +
 	"\x11_pending_rotationB\x1a\n" +
 	"\x18_previous_service_pubkeyB'\n" +

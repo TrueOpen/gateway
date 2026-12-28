@@ -132,6 +132,9 @@ func (l *workerLiability) CanTakeOrder(ctx context.Context, operator string, sta
 			bond = row.effective
 		}
 	}
+	if bond += lp.WaivedBond; bond < lp.WaivedBond {
+		bond = ^uint64(0)
+	}
 	// If a snapshot-staked Worker's live effective bond dropped to 0 mid-epoch, the chain checks
 	// the unbonded in-flight duty cap rather than comparing 0 against required_task_liability.
 	if bond == 0 {

@@ -5,19 +5,22 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/TrueOpen/nexus/internal/chaincli"
 )
 
 // multipleChain is a floorChain that also serves worker_bond_order_value_multiple.
 type multipleChain struct {
 	*floorChain
 	multiple      uint32
+	waived        uint64
 	multipleErr   error
 	multipleReads int
 }
 
-func (c *multipleChain) QueryWorkerBondOrderValueMultiple(context.Context) (uint32, error) {
+func (c *multipleChain) QueryWorkerBondOrderValueMultiple(context.Context) (chaincli.WorkerBondMultiple, error) {
 	c.multipleReads++
-	return c.multiple, c.multipleErr
+	return chaincli.WorkerBondMultiple{Multiple: c.multiple, WaivedBond: c.waived}, c.multipleErr
 }
 
 // The rule is the chain's: below when the bond in force < multiple x order value, the product
@@ -48,6 +51,19 @@ func TestWorkerBondMultipleFollowsTheChainRule(t *testing.T) {
 	if below, known, _, required := f.BelowMultiple(ctx, "high", ^uint64(0)); !known || !below || required != ^uint64(0) {
 		t.Fatalf("overflowing product: below %v known %v required %d", below, known, required)
 	}
+
+	// The bond the chain credits every Worker with counts beside its own.
+	for _, tc := range []struct {
+		waived uint64
+		below  bool
+	}{{39_999, true}, {40_000, false}, {^uint64(0), false}} {
+		chain.waived = tc.waived
+		clock.t = clock.t.Add(time.Minute)
+		if below, known, _, _ := f.BelowMultiple(ctx, "no-bond-row", 100); !known || below != tc.below {
+			t.Fatalf("waived bond %d: below %v known %v", tc.waived, below, known)
+		}
+	}
+	chain.waived = 0
 
 	chain.multiple = 0
 	clock.t = clock.t.Add(time.Minute)

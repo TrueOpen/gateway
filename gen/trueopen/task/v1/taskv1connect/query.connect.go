@@ -170,9 +170,20 @@ const (
 	QueryV1TaskBillingInputsProcedure = "/task.v1.Query/V1TaskBillingInputs"
 	// QueryGatewayStandingProcedure is the fully-qualified name of the Query's GatewayStanding RPC.
 	QueryGatewayStandingProcedure = "/task.v1.Query/GatewayStanding"
+	// QueryQuotaOverchargeProcedure is the fully-qualified name of the Query's QuotaOvercharge RPC.
+	QueryQuotaOverchargeProcedure = "/task.v1.Query/QuotaOvercharge"
+	// QueryPenaltyHoldCountProcedure is the fully-qualified name of the Query's PenaltyHoldCount RPC.
+	QueryPenaltyHoldCountProcedure = "/task.v1.Query/PenaltyHoldCount"
 	// QueryGatewayReceiptCountsProcedure is the fully-qualified name of the Query's
 	// GatewayReceiptCounts RPC.
 	QueryGatewayReceiptCountsProcedure = "/task.v1.Query/GatewayReceiptCounts"
+	// QueryRecheckOrderProcedure is the fully-qualified name of the Query's RecheckOrder RPC.
+	QueryRecheckOrderProcedure = "/task.v1.Query/RecheckOrder"
+	// QueryWorkerRecheckProcedure is the fully-qualified name of the Query's WorkerRecheck RPC.
+	QueryWorkerRecheckProcedure = "/task.v1.Query/WorkerRecheck"
+	// QueryWorkerRefusedReceiptsProcedure is the fully-qualified name of the Query's
+	// WorkerRefusedReceipts RPC.
+	QueryWorkerRefusedReceiptsProcedure = "/task.v1.Query/WorkerRefusedReceipts"
 )
 
 // QueryClient is a client for the task.v1.Query service.
@@ -311,9 +322,22 @@ type QueryClient interface {
 	// GatewayStanding returns the heights at which a gateway could not record
 	// orders. NotFound when the chain keeps no row for it.
 	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// QuotaOvercharge returns the refund state of one task whose channel quota could
+	// not be read.
+	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
+	// PenaltyHoldCount returns how many holds of an account ran out undecided.
+	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
 	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
 	// the chain, by settlement period in ascending order.
 	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
+	// RecheckOrder returns the recheck row of one order. NotFound when the chain
+	// keeps none.
+	RecheckOrder(context.Context, *connect.Request[v1.QueryRecheckOrderRequest]) (*connect.Response[v1.QueryRecheckOrderResponse], error)
+	// WorkerRecheck returns a Worker's forced audits and its open rechecks.
+	WorkerRecheck(context.Context, *connect.Request[v1.QueryWorkerRecheckRequest]) (*connect.Response[v1.QueryWorkerRecheckResponse], error)
+	// WorkerRefusedReceipts returns how many receipts of a Worker were refused and
+	// recorded, by settlement period in ascending order.
+	WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error)
 }
 
 // NewQueryClient constructs a client for the task.v1.Query service. By default, it uses the Connect
@@ -681,10 +705,40 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("GatewayStanding")),
 			connect.WithClientOptions(opts...),
 		),
+		quotaOvercharge: connect.NewClient[v1.QueryQuotaOverchargeRequest, v1.QueryQuotaOverchargeResponse](
+			httpClient,
+			baseURL+QueryQuotaOverchargeProcedure,
+			connect.WithSchema(queryMethods.ByName("QuotaOvercharge")),
+			connect.WithClientOptions(opts...),
+		),
+		penaltyHoldCount: connect.NewClient[v1.QueryPenaltyHoldCountRequest, v1.QueryPenaltyHoldCountResponse](
+			httpClient,
+			baseURL+QueryPenaltyHoldCountProcedure,
+			connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
+			connect.WithClientOptions(opts...),
+		),
 		gatewayReceiptCounts: connect.NewClient[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse](
 			httpClient,
 			baseURL+QueryGatewayReceiptCountsProcedure,
 			connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+			connect.WithClientOptions(opts...),
+		),
+		recheckOrder: connect.NewClient[v1.QueryRecheckOrderRequest, v1.QueryRecheckOrderResponse](
+			httpClient,
+			baseURL+QueryRecheckOrderProcedure,
+			connect.WithSchema(queryMethods.ByName("RecheckOrder")),
+			connect.WithClientOptions(opts...),
+		),
+		workerRecheck: connect.NewClient[v1.QueryWorkerRecheckRequest, v1.QueryWorkerRecheckResponse](
+			httpClient,
+			baseURL+QueryWorkerRecheckProcedure,
+			connect.WithSchema(queryMethods.ByName("WorkerRecheck")),
+			connect.WithClientOptions(opts...),
+		),
+		workerRefusedReceipts: connect.NewClient[v1.QueryWorkerRefusedReceiptsRequest, v1.QueryWorkerRefusedReceiptsResponse](
+			httpClient,
+			baseURL+QueryWorkerRefusedReceiptsProcedure,
+			connect.WithSchema(queryMethods.ByName("WorkerRefusedReceipts")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -751,7 +805,12 @@ type queryClient struct {
 	v1PanelVote                         *connect.Client[v1.QueryV1PanelVoteRequest, v1.QueryV1PanelVoteResponse]
 	v1TaskBillingInputs                 *connect.Client[v1.QueryV1TaskBillingInputsRequest, v1.QueryV1TaskBillingInputsResponse]
 	gatewayStanding                     *connect.Client[v1.QueryGatewayStandingRequest, v1.QueryGatewayStandingResponse]
+	quotaOvercharge                     *connect.Client[v1.QueryQuotaOverchargeRequest, v1.QueryQuotaOverchargeResponse]
+	penaltyHoldCount                    *connect.Client[v1.QueryPenaltyHoldCountRequest, v1.QueryPenaltyHoldCountResponse]
 	gatewayReceiptCounts                *connect.Client[v1.QueryGatewayReceiptCountsRequest, v1.QueryGatewayReceiptCountsResponse]
+	recheckOrder                        *connect.Client[v1.QueryRecheckOrderRequest, v1.QueryRecheckOrderResponse]
+	workerRecheck                       *connect.Client[v1.QueryWorkerRecheckRequest, v1.QueryWorkerRecheckResponse]
+	workerRefusedReceipts               *connect.Client[v1.QueryWorkerRefusedReceiptsRequest, v1.QueryWorkerRefusedReceiptsResponse]
 }
 
 // Params calls task.v1.Query.Params.
@@ -1049,9 +1108,34 @@ func (c *queryClient) GatewayStanding(ctx context.Context, req *connect.Request[
 	return c.gatewayStanding.CallUnary(ctx, req)
 }
 
+// QuotaOvercharge calls task.v1.Query.QuotaOvercharge.
+func (c *queryClient) QuotaOvercharge(ctx context.Context, req *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error) {
+	return c.quotaOvercharge.CallUnary(ctx, req)
+}
+
+// PenaltyHoldCount calls task.v1.Query.PenaltyHoldCount.
+func (c *queryClient) PenaltyHoldCount(ctx context.Context, req *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error) {
+	return c.penaltyHoldCount.CallUnary(ctx, req)
+}
+
 // GatewayReceiptCounts calls task.v1.Query.GatewayReceiptCounts.
 func (c *queryClient) GatewayReceiptCounts(ctx context.Context, req *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
 	return c.gatewayReceiptCounts.CallUnary(ctx, req)
+}
+
+// RecheckOrder calls task.v1.Query.RecheckOrder.
+func (c *queryClient) RecheckOrder(ctx context.Context, req *connect.Request[v1.QueryRecheckOrderRequest]) (*connect.Response[v1.QueryRecheckOrderResponse], error) {
+	return c.recheckOrder.CallUnary(ctx, req)
+}
+
+// WorkerRecheck calls task.v1.Query.WorkerRecheck.
+func (c *queryClient) WorkerRecheck(ctx context.Context, req *connect.Request[v1.QueryWorkerRecheckRequest]) (*connect.Response[v1.QueryWorkerRecheckResponse], error) {
+	return c.workerRecheck.CallUnary(ctx, req)
+}
+
+// WorkerRefusedReceipts calls task.v1.Query.WorkerRefusedReceipts.
+func (c *queryClient) WorkerRefusedReceipts(ctx context.Context, req *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error) {
+	return c.workerRefusedReceipts.CallUnary(ctx, req)
 }
 
 // QueryHandler is an implementation of the task.v1.Query service.
@@ -1190,9 +1274,22 @@ type QueryHandler interface {
 	// GatewayStanding returns the heights at which a gateway could not record
 	// orders. NotFound when the chain keeps no row for it.
 	GatewayStanding(context.Context, *connect.Request[v1.QueryGatewayStandingRequest]) (*connect.Response[v1.QueryGatewayStandingResponse], error)
+	// QuotaOvercharge returns the refund state of one task whose channel quota could
+	// not be read.
+	QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error)
+	// PenaltyHoldCount returns how many holds of an account ran out undecided.
+	PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error)
 	// GatewayReceiptCounts returns how the receipts of a gateway's orders reached
 	// the chain, by settlement period in ascending order.
 	GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error)
+	// RecheckOrder returns the recheck row of one order. NotFound when the chain
+	// keeps none.
+	RecheckOrder(context.Context, *connect.Request[v1.QueryRecheckOrderRequest]) (*connect.Response[v1.QueryRecheckOrderResponse], error)
+	// WorkerRecheck returns a Worker's forced audits and its open rechecks.
+	WorkerRecheck(context.Context, *connect.Request[v1.QueryWorkerRecheckRequest]) (*connect.Response[v1.QueryWorkerRecheckResponse], error)
+	// WorkerRefusedReceipts returns how many receipts of a Worker were refused and
+	// recorded, by settlement period in ascending order.
+	WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1556,10 +1653,40 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("GatewayStanding")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryQuotaOverchargeHandler := connect.NewUnaryHandler(
+		QueryQuotaOverchargeProcedure,
+		svc.QuotaOvercharge,
+		connect.WithSchema(queryMethods.ByName("QuotaOvercharge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryPenaltyHoldCountHandler := connect.NewUnaryHandler(
+		QueryPenaltyHoldCountProcedure,
+		svc.PenaltyHoldCount,
+		connect.WithSchema(queryMethods.ByName("PenaltyHoldCount")),
+		connect.WithHandlerOptions(opts...),
+	)
 	queryGatewayReceiptCountsHandler := connect.NewUnaryHandler(
 		QueryGatewayReceiptCountsProcedure,
 		svc.GatewayReceiptCounts,
 		connect.WithSchema(queryMethods.ByName("GatewayReceiptCounts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryRecheckOrderHandler := connect.NewUnaryHandler(
+		QueryRecheckOrderProcedure,
+		svc.RecheckOrder,
+		connect.WithSchema(queryMethods.ByName("RecheckOrder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryWorkerRecheckHandler := connect.NewUnaryHandler(
+		QueryWorkerRecheckProcedure,
+		svc.WorkerRecheck,
+		connect.WithSchema(queryMethods.ByName("WorkerRecheck")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryWorkerRefusedReceiptsHandler := connect.NewUnaryHandler(
+		QueryWorkerRefusedReceiptsProcedure,
+		svc.WorkerRefusedReceipts,
+		connect.WithSchema(queryMethods.ByName("WorkerRefusedReceipts")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/task.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1682,8 +1809,18 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryV1TaskBillingInputsHandler.ServeHTTP(w, r)
 		case QueryGatewayStandingProcedure:
 			queryGatewayStandingHandler.ServeHTTP(w, r)
+		case QueryQuotaOverchargeProcedure:
+			queryQuotaOverchargeHandler.ServeHTTP(w, r)
+		case QueryPenaltyHoldCountProcedure:
+			queryPenaltyHoldCountHandler.ServeHTTP(w, r)
 		case QueryGatewayReceiptCountsProcedure:
 			queryGatewayReceiptCountsHandler.ServeHTTP(w, r)
+		case QueryRecheckOrderProcedure:
+			queryRecheckOrderHandler.ServeHTTP(w, r)
+		case QueryWorkerRecheckProcedure:
+			queryWorkerRecheckHandler.ServeHTTP(w, r)
+		case QueryWorkerRefusedReceiptsProcedure:
+			queryWorkerRefusedReceiptsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1929,6 +2066,26 @@ func (UnimplementedQueryHandler) GatewayStanding(context.Context, *connect.Reque
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayStanding is not implemented"))
 }
 
+func (UnimplementedQueryHandler) QuotaOvercharge(context.Context, *connect.Request[v1.QueryQuotaOverchargeRequest]) (*connect.Response[v1.QueryQuotaOverchargeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.QuotaOvercharge is not implemented"))
+}
+
+func (UnimplementedQueryHandler) PenaltyHoldCount(context.Context, *connect.Request[v1.QueryPenaltyHoldCountRequest]) (*connect.Response[v1.QueryPenaltyHoldCountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.PenaltyHoldCount is not implemented"))
+}
+
 func (UnimplementedQueryHandler) GatewayReceiptCounts(context.Context, *connect.Request[v1.QueryGatewayReceiptCountsRequest]) (*connect.Response[v1.QueryGatewayReceiptCountsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.GatewayReceiptCounts is not implemented"))
+}
+
+func (UnimplementedQueryHandler) RecheckOrder(context.Context, *connect.Request[v1.QueryRecheckOrderRequest]) (*connect.Response[v1.QueryRecheckOrderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.RecheckOrder is not implemented"))
+}
+
+func (UnimplementedQueryHandler) WorkerRecheck(context.Context, *connect.Request[v1.QueryWorkerRecheckRequest]) (*connect.Response[v1.QueryWorkerRecheckResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.WorkerRecheck is not implemented"))
+}
+
+func (UnimplementedQueryHandler) WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.WorkerRefusedReceipts is not implemented"))
 }

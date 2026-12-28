@@ -153,7 +153,7 @@ type workerBondFloor struct {
 	mu            sync.Mutex
 	floors        chaincli.WorkerBondFloors
 	floorsAt      readStamp
-	multiple      uint32
+	multiple      chaincli.WorkerBondMultiple
 	multipleKnown bool
 	multipleAt    readStamp
 	epochLength   uint64
@@ -226,17 +226,17 @@ func (f *workerBondFloor) BelowFloor(ctx context.Context, operator string, model
 // BelowMultiple implements dispatcher.BondMultiple with the chain's rule: the dispatch record is
 // refused when the bond in force in the current epoch (as for the floor) is below
 // worker_bond_order_value_multiple * order_value, the product taken without overflow (one that
-// overflows u64 is above every bond). A multiple of 0 is no rule: known and not below, without a
+// overflows u64 is above every bond). The bond the chain credits every Worker with counts. A multiple of 0 is no rule: known and not below, without a
 // bond read. A multiple or a bond that cannot be read is "not known".
 func (f *workerBondFloor) BelowMultiple(ctx context.Context, operator string, orderValue uint64) (below, known bool, bond, required uint64) {
-	k, ok := f.readMultiple(ctx)
+	rule, ok := f.readMultiple(ctx)
 	if !ok {
 		return false, false, 0, 0
 	}
-	if k == 0 {
+	if rule.Multiple == 0 {
 		return false, true, 0, 0
 	}
-	hi, lo := bits.Mul64(orderValue, uint64(k))
+	hi, lo := bits.Mul64(orderValue, uint64(rule.Multiple))
 	required = lo
 	if hi != 0 {
 		required = ^uint64(0)
@@ -245,12 +245,15 @@ func (f *workerBondFloor) BelowMultiple(ctx context.Context, operator string, or
 	if !ok {
 		return false, false, 0, required
 	}
+	if bond += rule.WaivedBond; bond < rule.WaivedBond {
+		bond = ^uint64(0)
+	}
 	return hi != 0 || bond < required, true, bond, required
 }
 
-func (f *workerBondFloor) readMultiple(ctx context.Context) (uint32, bool) {
+func (f *workerBondFloor) readMultiple(ctx context.Context) (chaincli.WorkerBondMultiple, bool) {
 	if f.multiples == nil {
-		return 0, false
+		return chaincli.WorkerBondMultiple{}, false
 	}
 	stamp := f.stamp()
 	f.mu.Lock()
@@ -259,7 +262,7 @@ func (f *workerBondFloor) readMultiple(ctx context.Context) (uint32, bool) {
 	if known && at.fresh(stamp.at, stamp.height, bondFloorParamsRefresh) {
 		return k, true
 	}
-	read, taken := preread.Take[stamped[uint32]](ctx, prereadMultiple)
+	read, taken := preread.Take[stamped[chaincli.WorkerBondMultiple]](ctx, prereadMultiple)
 	if !taken {
 		read.Value.stamp = stamp
 		read.Value.value, read.Err = f.multiples.QueryWorkerBondOrderValueMultiple(ctx)
@@ -445,7 +448,7 @@ func (f *workerBondFloor) preread(g *preread.Group, r dispatcher.OfferReads) {
 	if f.multiples != nil && !multipleFresh {
 		startStamped(g, prereadMultiple, stamp, f.multiples.QueryWorkerBondOrderValueMultiple)
 	}
-	needsBond := checksFloor && haveTier && floors[tier] > 0 || f.multiples != nil && multiple > 0
+	needsBond := checksFloor && haveTier && floors[tier] > 0 || f.multiples != nil && multiple.Multiple > 0
 	if needsBond && !(haveBond && f.bondFresh(bond.at, stamp)) {
 		startStamped(g, prereadBond+r.Operator, stamp, func(ctx context.Context) (*hubv1.ServiceBondState, error) {
 			return f.chain.QueryServiceBond(ctx, r.Operator)

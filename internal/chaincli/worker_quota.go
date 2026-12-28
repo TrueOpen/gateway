@@ -57,7 +57,9 @@ func (c *client) QueryWorkerQuota(ctx context.Context, operator string) (WorkerQ
 }
 
 // WorkerBondFloors is hub.v1 ServiceParams.worker_bond_floor_by_tier: the minimum effective bond of
-// a Worker serving Profiles of a resource tier, by tier. A tier without an entry has no floor.
+// a Worker serving Profiles of a resource tier, by tier. A tier without an entry has no floor. Each
+// floor is what is left for the Worker's own bond to meet: the bond the chain credits every Worker
+// with (no_bond.waived_bond) is taken off.
 type WorkerBondFloors map[uint32]uint64
 
 // WorkerBondFloorReader is implemented by clients that can read the Worker bond floors.
@@ -73,17 +75,17 @@ func (c *client) QueryWorkerBondFloors(ctx context.Context) (WorkerBondFloors, e
 	if err != nil {
 		return nil, applicationQueryError("hub params", err)
 	}
-	floors := WorkerBondFloors{}
+	floors, waived := WorkerBondFloors{}, waivedBond(resp.Msg.GetParams())
 	for _, entry := range resp.Msg.GetParams().GetService().GetWorkerBondFloorByTier() {
 		units := entry.GetMinBond().GetAtomicUnits()
 		if units == "" {
 			continue
 		}
 		floor, err := strconv.ParseUint(units, 10, 64)
-		if err != nil || floor == 0 {
+		if err != nil || floor <= waived {
 			continue
 		}
-		floors[entry.GetResourceTier()] = floor
+		floors[entry.GetResourceTier()] = floor - waived
 	}
 	return floors, nil
 }
