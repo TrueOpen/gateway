@@ -381,6 +381,10 @@ func (s *Service) examineWait(ctx context.Context, d *debtRecord, dueHeight, h u
 		s.persistDebt(d)
 	}
 	d.DueHeight = dueHeight
+	if s.waitsForAnother(ctx, d) {
+		s.closeDebt(d, h, "waits_for_the_recording_builder", true)
+		return false
+	}
 	held, err := s.holdsWaitingOutput(ctx, d)
 	if held {
 		return true
@@ -395,6 +399,18 @@ func (s *Service) examineWait(ctx context.Context, d *debtRecord, dueHeight, h u
 		s.persistDebt(d)
 	}
 	return false
+}
+
+// waitsForAnother reports that another Builder recorded the order: only that one can check the
+// receipt, so it is not followed here. Whatever cannot be read is followed on.
+func (s *Service) waitsForAnother(ctx context.Context, d *debtRecord) bool {
+	if d.Primary || s.d.Operator == "" {
+		return false
+	}
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	recorder, err := s.d.Chain.RecordingBuilder(qctx, d.TaskID)
+	return err == nil && recorder != "" && recorder != s.d.Operator
 }
 
 func (s *Service) holdsWaitingOutput(ctx context.Context, d *debtRecord) (bool, error) {

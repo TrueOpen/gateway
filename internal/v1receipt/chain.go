@@ -25,6 +25,9 @@ type Chain interface {
 	InferReceipt(ctx context.Context, taskID string) (*taskv1.InferReceiptState, error)
 	// Task reads the task's type and model; chaincli.ErrNotFound when the chain no longer holds it.
 	Task(ctx context.Context, taskID string) (TaskFacts, error)
+	// RecordingBuilder is the Builder whose order it is, "" when the task names none;
+	// chaincli.ErrNotFound when the chain no longer holds its budget.
+	RecordingBuilder(ctx context.Context, taskID string) (string, error)
 	QueryTx(ctx context.Context, txHash []byte) (chaincli.TxResult, error)
 }
 
@@ -110,6 +113,18 @@ func (r *chainReader) InferReceipt(ctx context.Context, taskID string) (*taskv1.
 		return nil, fmt.Errorf("query infer receipt: %w", chaincli.ErrNotFound)
 	}
 	return resp.Msg.GetReceipt(), nil
+}
+
+func (r *chainReader) RecordingBuilder(ctx context.Context, taskID string) (string, error) {
+	id, err := taskIDBytes(taskID)
+	if err != nil {
+		return "", err
+	}
+	resp, err := r.q.TaskBudget(ctx, connect.NewRequest(&taskv1.QueryTaskBudgetRequest{TaskId: id}))
+	if err != nil {
+		return "", queryErr("task budget", err)
+	}
+	return resp.Msg.GetBudget().GetRoutingFeePayee(), nil
 }
 
 func (r *chainReader) Task(ctx context.Context, taskID string) (TaskFacts, error) {

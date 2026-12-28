@@ -123,3 +123,26 @@ func TestOrdinaryAndRefundedReceipts(t *testing.T) {
 		t.Fatal("a refunded receipt was attested")
 	}
 }
+
+// Only the Builder that recorded the order can check a receipt that waits: the other selected ones
+// stop following it, and the recording one goes on until the output is here.
+func TestWaitingReceiptIsFollowedByItsRecorder(t *testing.T) {
+	h := newHarness(t, nil)
+	mine, other := taskIDOf("wait-mine"), taskIDOf("wait-other")
+	h.chain.recorders = map[string]string{mine: selfBuilder, other: "trueopen1other"}
+	for _, id := range []string{mine, other} {
+		h.chain.waits(id, 7, 9_000, true)
+	}
+	h.start()
+	for _, id := range []string{mine, other} {
+		h.svc.NoteReceiptOnChain(coordinator.V1ReceiptOnChain{SessionID: "s", TaskID: id, Worker: "w", Height: 101})
+	}
+	h.mineBlocks(40)
+	h.eventually("one is followed", true, func() bool { return h.svc.Stats().Debts == 1 })
+	h.files.hold(other, waitHash)
+	h.files.hold(mine, waitHash)
+	h.eventually("checked", true, func() bool { ct, _ := h.chainTask(mine); return ct.attested })
+	if ct, _ := h.chainTask(other); ct.attested {
+		t.Fatal("checked for another Builder")
+	}
+}

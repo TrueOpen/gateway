@@ -38,6 +38,7 @@ type fakeChain struct {
 	txs       map[string]chaincli.TxResult
 	pending   []pendingTx
 	tasks     map[string]TaskFacts
+	recorders map[string]string
 	attestErr error
 	// rejectTask refuses the entry of these tasks (REJECTED in the response).
 	rejectTask map[string]bool
@@ -135,6 +136,12 @@ func (c *fakeChain) InferReceipt(_ context.Context, taskID string) (*taskv1.Infe
 		return nil, fmt.Errorf("x: %w", chaincli.ErrNotFound)
 	}
 	return &taskv1.InferReceiptState{InferReceiptHash: []byte("h"), GeneratedTokenCount: t.units, RequiredEvidenceCommitments: t.evidence, OutputHash: t.outputHash}, nil
+}
+
+func (c *fakeChain) RecordingBuilder(_ context.Context, taskID string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recorders[taskID], nil
 }
 
 func (c *fakeChain) Task(_ context.Context, taskID string) (TaskFacts, error) {
@@ -498,6 +505,8 @@ type harness struct {
 	cfg   Config
 }
 
+const selfBuilder = "trueopen1self"
+
 func newHarness(t *testing.T, store kv.Store) *harness {
 	t.Helper()
 	if store == nil {
@@ -513,7 +522,7 @@ func newHarness(t *testing.T, store kv.Store) *harness {
 
 func (h *harness) start() {
 	h.t.Helper()
-	h.svc = New(h.cfg, Deps{Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Outputs: h.files, Coord: h.coord,
+	h.svc = New(h.cfg, Deps{Operator: selfBuilder, Store: h.store, Chain: h.chain, Submit: h.sub, Outcomes: h.out, Outputs: h.files, Coord: h.coord,
 		Pauses: NewPauseSet(nil, true)})
 	if err := h.svc.Start(context.Background()); err != nil {
 		h.t.Fatal(err)

@@ -124,10 +124,12 @@ type Retractor interface {
 
 // Deps are the outbox's collaborators.
 type Deps struct {
-	Log    *slog.Logger
-	Store  kv.Store
-	Chain  Chain
-	Submit coordinator.V1ReceiptSubmitter
+	Log *slog.Logger
+	// Operator is this Builder's address; "" follows the waiting receipts of other Builders too.
+	Operator string
+	Store    kv.Store
+	Chain    Chain
+	Submit   coordinator.V1ReceiptSubmitter
 	// Outcomes may be nil (billing check off): every text receipt then takes the fallback.
 	Outcomes Outcomes
 	// Outputs may be nil (no task data store): image and video receipts then take the fallback, and
