@@ -72,6 +72,7 @@ by the Builder when it loads the specs).
 | `qwen3.8-27b-fp8.spec.json` | Qwen3.8-27B-FP8 `0x758471e7…2e12@1`, `0xf5977e82…99e1@2`; Huihui-Qwen3.8-27B-abliterated-FP8 `0xc5bc2c53…c8ea@2` | 160 |
 | `qwen3.5-4b-fp8-dynamic.spec.json` | Qwen3.5-4B-FP8-dynamic `0x7fbc9b67…bc45@1` | 120 |
 | `unregistered/qwen3.5-9b-fp8-dynamic.spec.json` | placeholder `UNREGISTERED-RedHatAI/Qwen3.5-9B-FP8-dynamic@1` | 120 |
+| `unregistered/qwen4-35b-a3b-fp8.spec.json` | placeholder `UNREGISTERED-Qwen/Qwen4-35B-A3B-FP8@1` | 64 |
 
 ### Prompt-token allowance (operators read this)
 
@@ -83,7 +84,9 @@ less (e.g. setting 200 makes Qwen3-8B's allowance 200 instead of 64). Leave the 
 its default unless every profile needs more.
 
 Measured need (TOKSPEC, 2026-12-14): Qwen3.8 up to 136 tokens over the payload bytes for one minimal
-tool (its template also inserts a ~45-token reasoning-effort system prompt), Qwen3.5 up to 98.
+tool (its template also inserts a ~45-token reasoning-effort system prompt), Qwen3.5 up to 98,
+Qwen4-35B-A3B up to 39 (2026-12-28, vLLM 0.36.0, one parameterless tool at every reasoning effort;
+without tools the payload is always longer than the prompt).
 
 Requests with tool definitions or tool-call history: tool rendering grows with the request (about 3
 tokens per tool-call argument in the history), so the input side of such a request is checked against
@@ -102,7 +105,7 @@ tokens over the payload bytes (above its 160 allowance, well within the hard bou
 
 Stop tokens equal the manifest's `eos_token_ids`; reasoning and tool parsers equal the manifest's
 (`qwen3@1` + `hermes@1` for Qwen3-8B, `qwen3@1` + `qwen3_coder@1` with `starts_in_reasoning_block` for
-Qwen3.5/3.8). Note: the Qwen3.5-4B manifest lists only 248044 as EOS (not `<|im_end|>` 248046); the
+Qwen3.5/3.8 and Qwen4, whose calls have the same form). Note: the Qwen3.5-4B manifest lists only 248044 as EOS (not `<|im_end|>` 248046); the
 spec follows the manifest and must change with it.
 
 ## Sources and hashes
@@ -120,6 +123,12 @@ with `NEXUS_BILLING_TOKENIZER_DIR=<dir with the fetched files>` also loads the s
 | `qwen3.5-4b-fp8-dynamic.tokenizer.json` | RedHatAI/Qwen3.5-4B-FP8-dynamic @ 397b7ba47a99b3221ebfc0cfc5a279118cb733ad `tokenizer.json` | 19,989,343 | 87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4 | manifest |
 | `unregistered/qwen3.5-9b-fp8-dynamic.tokenizer.json` | RedHatAI/Qwen3.5-9B-FP8-dynamic @ b7b02b9b0e128b5961be3226ce85d71cd52a94a7 `tokenizer.json` | 12,807,982 | 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42 | SOURCES (no manifest) |
 | `unregistered/qwen3.5-9b-fp8-dynamic.tokenizer_config.json` | RedHatAI/Qwen3.5-9B-FP8-dynamic @ b7b02b9b0e128b5961be3226ce85d71cd52a94a7 `tokenizer_config.json` | 16,710 | 316230d6a809701f4db5ea8f8fc862bc3a6f3229c937c174e674ff3ca0a64ac8 | SOURCES (no manifest) |
+| `unregistered/qwen4-35b-a3b-fp8.tokenizer.json` | Qwen/Qwen4-35B-A3B-FP8 @ 96ea0a8503cae69ab63ba4710bce595e50d2998e `tokenizer-compat/tokenizer.json` | 13,305,274 | acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e | SOURCES (no manifest) |
+
+Qwen4 tokenizes with program code and `tiktoken.model`; its repository keeps an equivalent
+tokenizer.json under `tokenizer-compat/` only. Compared 2026-12-28: all 248,044 vocabulary ids and all
+33 added tokens are the same. The hub cache is searched for a tokenizer.json at the snapshot's root,
+so this file must be fetched next to its spec.
 
 The registered models' tokenizer.json hashes equal the hashes their manifests pin. The 9B model is
 not registered, so nothing on chain pins its files: its two hashes are the ones recorded from the

@@ -22,6 +22,9 @@ import (
 
 const deployedSpecDir = "../../deploy/billing-specs"
 
+var deployedSpecs = []string{"qwen3-8b.spec.json", "qwen3.8-27b-fp8.spec.json", "qwen3.5-4b-fp8-dynamic.spec.json",
+	"unregistered/qwen3.5-9b-fp8-dynamic.spec.json", "unregistered/qwen4-35b-a3b-fp8.spec.json"}
+
 // DeployedTokenizerDirEnv names a directory holding the tokenizer files of deploy/billing-specs at
 // their SOURCES.tsv local_file paths (as fetch-tokenizers.sh writes them). When it is set,
 // TestDeployedBillingSpecsLoad also loads the shipped specs against those files.
@@ -82,7 +85,7 @@ func TestDeployedBillingSpecsLoad(t *testing.T) {
 	rows := readSourcesTSV(t, filepath.Join(deployedSpecDir, "SOURCES.tsv"))
 	used := map[string]bool{}
 	profiles := map[string]uint64{}
-	for _, specRel := range []string{"qwen3-8b.spec.json", "qwen3.8-27b-fp8.spec.json", "qwen3.5-4b-fp8-dynamic.spec.json", "unregistered/qwen3.5-9b-fp8-dynamic.spec.json"} {
+	for _, specRel := range deployedSpecs {
 		raw, err := os.ReadFile(filepath.Join(deployedSpecDir, specRel))
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +114,11 @@ func TestDeployedBillingSpecsLoad(t *testing.T) {
 					t.Fatalf("%s: manifest pins %s, spec pins %s", local, row.manifestSHA256, pin)
 				}
 			}
-			check("tokenizer", p.TokenizerJSONPath, p.TokenizerSHA256, "tokenizer.json")
+			upstream := "tokenizer.json"
+			if p.HFRepo == "Qwen/Qwen4-35B-A3B-FP8" {
+				upstream = "tokenizer-compat/tokenizer.json" // the repository keeps none at its root
+			}
+			check("tokenizer", p.TokenizerJSONPath, p.TokenizerSHA256, upstream)
 			if p.TokenizerConfigPath != "" || p.TokenizerConfigSHA256 != "" {
 				check("tokenizer_config", p.TokenizerConfigPath, p.TokenizerConfigSHA256, "tokenizer_config.json")
 			}
@@ -127,6 +134,7 @@ func TestDeployedBillingSpecsLoad(t *testing.T) {
 		"0xc5bc2c539fcee13d6050a807b8b15cc75a8109e6cde99dd1dba7ab0bf178c8ea@2": 160, // Huihui-Qwen3.8-27B
 		"0x7fbc9b67c8e9e22966296820257c1256dd03695be0fcf3c8623ba5d31590bc45@1": 120, // Qwen3.5-4B-FP8
 		"UNREGISTERED-RedHatAI/Qwen3.5-9B-FP8-dynamic@1":                       120,
+		"UNREGISTERED-Qwen/Qwen4-35B-A3B-FP8@1":                                64,
 	}
 	if fmt.Sprint(profiles) != fmt.Sprint(want) {
 		t.Fatalf("profiles %v, want %v", profiles, want)
@@ -139,7 +147,7 @@ func TestDeployedBillingSpecsLoad(t *testing.T) {
 	}
 	// The shipped specs next to the downloaded files, as a deployment lays them out.
 	work := t.TempDir()
-	for _, rel := range []string{"qwen3-8b.spec.json", "qwen3.8-27b-fp8.spec.json", "qwen3.5-4b-fp8-dynamic.spec.json", "unregistered/qwen3.5-9b-fp8-dynamic.spec.json"} {
+	for _, rel := range deployedSpecs {
 		copyTestFile(t, filepath.Join(deployedSpecDir, rel), filepath.Join(work, rel))
 	}
 	for local := range rows {
@@ -159,10 +167,17 @@ func TestDeployedBillingSpecsLoad(t *testing.T) {
 		}
 	}
 	unreg, err := dispatch.LoadBillingTemplateSpecsFromDir(filepath.Join(work, "unregistered"))
-	if err != nil || len(unreg.Profiles) != 1 || len(unreg.Skipped) != 0 {
+	if err != nil || len(unreg.Profiles) != 2 || len(unreg.Skipped) != 0 {
 		t.Fatalf("unregistered: %+v %v", unreg.Skipped, err)
 	}
-	sp := unreg.Profiles[0].Spec
+	byModel := map[string]dispatch.BillingTemplateSpecV1{}
+	for _, p := range unreg.Profiles {
+		byModel[p.ModelID] = p.Spec
+	}
+	if sp := byModel["UNREGISTERED-Qwen/Qwen4-35B-A3B-FP8"]; sp.PromptOverheadTokens != 64 || len(sp.VocabRawBytes) != 248077 {
+		t.Fatalf("Qwen4-35B-A3B: overhead %d vocab %d", sp.PromptOverheadTokens, len(sp.VocabRawBytes))
+	}
+	sp := byModel["UNREGISTERED-RedHatAI/Qwen3.5-9B-FP8-dynamic"]
 	if sp.PromptOverheadTokens != 120 || len(sp.VocabRawBytes) != 248077 {
 		t.Fatalf("Qwen3.5-9B: overhead %d vocab %d", sp.PromptOverheadTokens, len(sp.VocabRawBytes))
 	}
@@ -232,7 +247,7 @@ func TestServiceLoadsPinnedTokenizerFromHubCache(t *testing.T) {
 	if n != 1 || len(skipped) != 1 || skipped[0].ModelID != "0xcd" || !strings.Contains(skipped[0].Reason, "sha256 mismatch") {
 		t.Fatalf("with hf_hub_cache: loaded %d skipped %+v", n, skipped)
 	}
-	if sp := svc.lookupSpec("0xab", 1); sp == nil || len(sp.VocabRawBytes) != 3 || svc.lookupSpec("0xcd", 1) != nil {
+	if sp := svc.lookupSpec("0xab", 1); len(sp.VocabRawBytes) != 3 || svc.lookupSpec("0xcd", 1) != nil {
 		t.Fatal("the hub snapshot profile must load and the mismatched one must not")
 	}
 	if !strings.Contains(logs.String(), "skipped billing template spec") || !strings.Contains(logs.String(), "sha256 mismatch") {
