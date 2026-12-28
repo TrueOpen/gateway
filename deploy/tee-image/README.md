@@ -13,10 +13,11 @@ Needs Linux x86_64, Go 1.26.0, curl and dpkg-deb. The same commit and network di
 environment also go into the image; the build prints them.
 `<out-dir>/image.json` is the manifest a verifier needs, `disk.raw` the disk to import. A network directory holds:
 
-- `network.json`: the chain nodes, each with address and TLS key hash. They are measured, because whoever chooses the chain
-  node can show the gateway an invented chain. A tunnel leads to one node. For several nodes list several tunnels and enter
-  their `listen` addresses in the nexus configuration under `chain.backups`: nexus changes nodes only after comparing heights.
-  nexus needs the gRPC and the CometBFT RPC endpoint (transaction indexing on) of each node, both with a pinned TLS key.
+- `network.json`: the chain nodes under `nodes`, each with host and TLS key hash, and under `tunnels` the loopback ports that
+  lead to them. To replace a node, change its one entry and build a new image. The nodes are measured, because whoever chooses
+  the chain node can show the gateway an invented chain. A tunnel leads to one node. For several nodes list several tunnels
+  and enter their `listen` addresses in the nexus configuration under `chain.backups`: nexus changes nodes only after comparing
+  heights. nexus needs the gRPC and the CometBFT RPC endpoint (transaction indexing on) of each node, both with a pinned TLS key.
 - `nexus.yaml.tmpl`: the nexus configuration. The `@...@` values are filled in at start from the instance attributes.
   `TestMeasuredImageConfigurationsStartOnAV1Chain` in `internal/app` starts nexus with every template, with the answer to
   "does the chain run V1" fixed to yes, and fails when one misses something V1 demands.

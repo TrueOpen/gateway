@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,23 +22,34 @@ import (
 // image, by address and TLS key. nexus talks to a loopback port, and teeinit carries the bytes over
 // TLS to a node whose key matches.
 type networkConfig struct {
-	Tunnels []tunnel `json:"tunnels"`
+	// Nodes names each chain node once, so that replacing one is a change in one place.
+	Nodes   map[string]chainNode `json:"nodes"`
+	Tunnels []tunnel             `json:"tunnels"`
+}
+
+type chainNode struct {
+	Host       string `json:"host"`
+	SPKISHA256 string `json:"spki_sha256"`
 }
 
 type tunnel struct {
 	Listen string   `json:"listen"`
 	ALPN   []string `json:"alpn"`
-	// Remote is one node. Several nodes are several tunnels, listed in the nexus configuration as
-	// chain.backups: nexus compares block heights before it switches, a tunnel cannot.
-	Remote remote `json:"remote"`
+	// Node and Port are where the tunnel leads. Several nodes are several tunnels, listed in the
+	// nexus configuration as chain.backups: nexus compares block heights before it switches, a
+	// tunnel cannot.
+	Node string `json:"node"`
+	Port uint16 `json:"port"`
+
+	remote remote // Node and Port resolved by loadNetwork
 
 	failures atomic.Uint64
 	reported atomic.Int64 // when a failure was last logged, in Unix seconds
 }
 
 type remote struct {
-	Addr       string `json:"addr"`
-	SPKISHA256 string `json:"spki_sha256"`
+	Addr       string
+	SPKISHA256 string
 }
 
 func loadNetwork(raw []byte) (*networkConfig, error) {
@@ -50,17 +62,29 @@ func loadNetwork(raw []byte) (*networkConfig, error) {
 	if len(cfg.Tunnels) == 0 {
 		return nil, fmt.Errorf("network.json: no tunnels")
 	}
+	used := map[string]bool{}
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
 		host, _, err := net.SplitHostPort(t.Listen)
 		if err != nil || host != "127.0.0.1" {
 			return nil, fmt.Errorf("network.json: listen %q must be on 127.0.0.1", t.Listen)
 		}
-		if _, _, err := net.SplitHostPort(t.Remote.Addr); err != nil {
-			return nil, fmt.Errorf("network.json: remote %q: %w", t.Remote.Addr, err)
+		node, ok := cfg.Nodes[t.Node]
+		if !ok || t.Port == 0 {
+			return nil, fmt.Errorf("network.json: tunnel %s needs a port and one of the nodes, got node %q port %d", t.Listen, t.Node, t.Port)
 		}
-		if pin, err := hex.DecodeString(t.Remote.SPKISHA256); err != nil || len(pin) != sha256.Size {
-			return nil, fmt.Errorf("network.json: remote %s needs a 32-byte hex spki_sha256", t.Remote.Addr)
+		used[t.Node] = true
+		t.remote = remote{Addr: net.JoinHostPort(node.Host, strconv.Itoa(int(t.Port))), SPKISHA256: node.SPKISHA256}
+	}
+	for name, node := range cfg.Nodes {
+		if node.Host == "" || strings.ContainsAny(node.Host, ":/ ") {
+			return nil, fmt.Errorf("network.json: node %q: host %q must be a name or an IPv4 address without a port", name, node.Host)
+		}
+		if pin, err := hex.DecodeString(node.SPKISHA256); err != nil || len(pin) != sha256.Size {
+			return nil, fmt.Errorf("network.json: node %q needs a 32-byte hex spki_sha256", name)
+		}
+		if !used[name] {
+			return nil, fmt.Errorf("network.json: no tunnel leads to node %q", name)
 		}
 	}
 	return &cfg, nil
@@ -99,12 +123,12 @@ func (t *tunnel) serve(l net.Listener) {
 
 func (t *tunnel) handle(local net.Conn) {
 	defer local.Close()
-	up, err := dialPinned(t.Remote, t.ALPN)
+	up, err := dialPinned(t.remote, t.ALPN)
 	if err != nil {
 		// nexus retries at once and forever; say it once a minute.
 		n, now, last := t.failures.Add(1), time.Now().Unix(), t.reported.Load()
 		if now-last >= 60 && t.reported.CompareAndSwap(last, now) {
-			logf("chain connection %s to %s: %v (failures so far: %d)", t.Listen, t.Remote.Addr, err, n)
+			logf("chain connection %s to %s: %v (failures so far: %d)", t.Listen, t.remote.Addr, err, n)
 		}
 		return
 	}
