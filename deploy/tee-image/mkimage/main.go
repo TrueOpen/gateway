@@ -68,6 +68,9 @@ func build(in inputs) error {
 	if err := checkSDKEnvelope(tmpl); err != nil {
 		return err
 	}
+	if err := checkCheckSender(tmpl); err != nil {
+		return err
+	}
 	cmdline := strings.Join(strings.Fields(string(cmdlineRaw)), " ")
 
 	var c cpio

@@ -36,7 +36,7 @@ func goodInputs(t *testing.T) operatorInputs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return operatorInputs{goodAddress, "https://10.0.0.1:8080", storage}
+	return operatorInputs{BuilderAddress: goodAddress, PublicEndpoint: "https://10.0.0.1:8080", AuditStorage: storage}
 }
 
 func TestOperatorInputsCannotInjectConfiguration(t *testing.T) {

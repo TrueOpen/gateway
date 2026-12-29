@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 )
@@ -16,6 +17,16 @@ func checkSDKEnvelope(tmpl []byte) error {
 		return nil
 	} else if got := setting(tmpl, "ingress", "require_sdk_envelope"); got != "true" {
 		return fmt.Errorf("nexus.yaml.tmpl: ingress.require_sdk_envelope is %q; chain %q is not a test chain and needs true", got, id)
+	}
+	return nil
+}
+
+// checkCheckSender refuses the session key of check orders in an instance attribute on any chain that
+// is not a test chain: everyone who may read the project's metadata can read it there.
+func checkCheckSender(tmpl []byte) error {
+	id := setting(tmpl, "chain", "chain_id")
+	if bytes.Contains(tmpl, []byte("@CHECK_")) && !testChainID.MatchString(id) {
+		return fmt.Errorf("nexus.yaml.tmpl: check_sender takes its key from an instance attribute, which only a test chain may do, not %q", id)
 	}
 	return nil
 }

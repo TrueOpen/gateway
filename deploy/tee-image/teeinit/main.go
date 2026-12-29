@@ -1,6 +1,6 @@
 // Command teeinit is the only program besides nexus in the TEE Builder image. It runs as PID 1,
 // prepares the machine, and starts nexus. There is no shell, no login, no package manager and no
-// cloud guest agent, and teeinit reads no commands: what an operator can influence is four instance
+// cloud guest agent, and teeinit reads no commands: what an operator can influence is five instance
 // attributes, the sealed key blob on disk, and the network.
 package main
 
@@ -86,6 +86,14 @@ func run() error {
 	}
 	logf("operator inputs (not part of the measured image): builder_address=%s public_endpoint=%s audit_endpoint=%s audit_bucket=%s",
 		inputs.BuilderAddress, inputs.PublicEndpoint, inputs.AuditStorage.Endpoint, inputs.AuditStorage.Bucket)
+	if inputs.CheckSender != nil {
+		if err := inputs.CheckSender.write(checkSenderDir, nexusUID); err != nil {
+			logf("no check orders until the next start: %v", err)
+			inputs.CheckSender = nil
+		} else {
+			logf("check orders are on: account=%s session_id=%s models=%d", inputs.CheckSender.Account, inputs.CheckSender.SessionID, len(inputs.CheckSender.Orders))
+		}
+	}
 	if err := writeConfig(inputs); err != nil {
 		return err
 	}

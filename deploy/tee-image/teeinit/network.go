@@ -19,7 +19,8 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
-const metadataBase = "http://169.254.169.254/computeMetadata/v1/instance/attributes/"
+// A variable for the tests only.
+var metadataBase = "http://169.254.169.254/computeMetadata/v1/instance/attributes/"
 
 func setupNetwork() error {
 	if lo, err := netlink.LinkByName("lo"); err == nil {
@@ -117,6 +118,7 @@ type operatorInputs struct {
 	BuilderAddress string
 	PublicEndpoint string
 	AuditStorage   auditStorage
+	CheckSender    *checkSender // nil: no check orders
 }
 
 // auditStorage is the S3 service with Object Lock that keeps this Builder's encrypted audit
@@ -231,16 +233,29 @@ func readOperatorInputs() (operatorInputs, error) {
 	if in.AuditStorage, err = parseAuditStorage(storage); err != nil {
 		return in, err
 	}
-	return in, in.validate()
+	if err := in.validate(); err != nil {
+		return in, err
+	}
+	in.CheckSender = readCheckSender()
+	return in, nil
 }
 
 func metadataAttribute(name string) (string, error) {
+	value, found, err := metadataValue(name, 4096)
+	if err == nil && !found {
+		err = fmt.Errorf("instance attribute %s: HTTP %d", name, http.StatusNotFound)
+	}
+	return value, err
+}
+
+// metadataValue reads an attribute of at most limit bytes; found is false when the instance has none.
+func metadataValue(name string, limit int64) (value string, found bool, err error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	var lastErr error
 	for range 10 {
 		req, err := http.NewRequest(http.MethodGet, metadataBase+name, nil)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		req.Header.Set("Metadata-Flavor", "Google")
 		resp, err := client.Do(req)
@@ -249,17 +264,21 @@ func metadataAttribute(name string) (string, error) {
 			time.Sleep(time.Second)
 			continue
 		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		resp.Body.Close()
-		if err != nil {
-			return "", err
+		switch {
+		case err != nil:
+			return "", false, err
+		case resp.StatusCode == http.StatusNotFound:
+			return "", false, nil
+		case resp.StatusCode != http.StatusOK:
+			return "", false, fmt.Errorf("instance attribute %s: HTTP %d", name, resp.StatusCode)
+		case int64(len(raw)) > limit:
+			return "", false, fmt.Errorf("instance attribute %s is longer than %d bytes", name, limit)
 		}
-		if resp.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("instance attribute %s: HTTP %d", name, resp.StatusCode)
-		}
-		return strings.TrimSpace(string(raw)), nil
+		return strings.TrimSpace(string(raw)), true, nil
 	}
-	return "", lastErr
+	return "", false, lastErr
 }
 
 // writeConfig fills the operator inputs into the measured configuration template.
@@ -279,7 +298,12 @@ func renderConfig(tmpl string, in operatorInputs) (string, error) {
 	if err := in.validate(); err != nil {
 		return "", err
 	}
-	var pairs []string
+	account, section, err := in.CheckSender.config(checkSenderDir)
+	if err != nil {
+		return "", err
+	}
+	// Only the template of a test network has these.
+	pairs := []string{checkAccountMark, account, checkSenderMark, section}
 	for _, p := range [][2]string{
 		{"@BUILDER_ADDRESS@", in.BuilderAddress},
 		{"@PUBLIC_ENDPOINT@", in.PublicEndpoint},

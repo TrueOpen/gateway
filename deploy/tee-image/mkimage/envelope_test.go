@@ -71,6 +71,23 @@ func TestTheBuildStopsWithoutTheSDKEnvelope(t *testing.T) {
 	}
 }
 
+// The key of the check orders comes from an instance attribute, which is no place for a key with value.
+func TestCheckOrdersFromAttributesAreForTestChains(t *testing.T) {
+	raw, err := os.ReadFile("../networks/testnet/nexus.yaml.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := setting(raw, "chain", "chain_id")
+	if err := checkCheckSender(raw); err != nil || !strings.Contains(string(raw), "@CHECK_SENDER@") {
+		t.Fatalf("testnet template: %v", err)
+	}
+	for _, other := range []string{"trueopen-1", "trueopen-testnet", `""`} {
+		if checkCheckSender([]byte(strings.Replace(string(raw), "chain_id: "+id, "chain_id: "+other, 1))) == nil {
+			t.Errorf("accepted for chain %s", other)
+		}
+	}
+}
+
 // An image that takes orders as soon as it starts must not be built.
 func TestTheBuildNeedsTheIntakeSwitch(t *testing.T) {
 	templates, err := filepath.Glob("../networks/*/nexus.yaml.tmpl")
