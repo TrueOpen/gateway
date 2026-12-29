@@ -67,6 +67,36 @@ func TestMeasuredImageConfigurationsStartOnAV1Chain(t *testing.T) {
 	}
 }
 
+// The settings teeinit writes for check orders (its test produces this file) must be ones nexus takes.
+func TestMeasuredImageCheckSenderSettings(t *testing.T) {
+	section, err := os.ReadFile("../../deploy/tee-image/teeinit/testdata/check-sender.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := os.ReadFile("../../deploy/tee-image/networks/testnet/nexus.yaml.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const account = "trueopen1sspzmuggm5j5afemjd8eexym30wt7vhknxnxdm"
+	file := filepath.Join(t.TempDir(), "nexus.yaml")
+	rendered := strings.NewReplacer("@CHECK_ACCOUNT@", account, "@CHECK_SENDER@", strings.TrimSpace(string(section))).Replace(string(tmpl))
+	if err := os.WriteFile(file, []byte(rendered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cfg.CheckSender
+	if err := cfg.ValidateCheckSender(); err != nil || !c.Enabled || cfg.Dispatch.AdmissionCheckAccount != account {
+		t.Fatalf("%v, %+v", err, c)
+	}
+	if c.KeyFile != "/mnt/trueopen-ramfs/check-sender/key" || len(c.Orders) != 2 || c.Orders[1].InputFile != "/mnt/trueopen-ramfs/check-sender/input-1" ||
+		c.Interval <= 0 || c.MinBalance != 5000 || c.Orders[0].MaxFee != 100 {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func startMeasuredConfiguration(t *testing.T, path string, change func(*config.Config)) error {
 	t.Helper()
 	application, err := newMeasuredApplication(t, path, change)
@@ -92,7 +122,8 @@ func newMeasuredApplication(t *testing.T, path string, change func(*config.Confi
 		t.Fatal(err)
 	}
 	rendered := strings.NewReplacer("@BUILDER_ADDRESS@", operator.Address(), "@PUBLIC_ENDPOINT@", "https://builder.example:8080",
-		"@AUDIT_ENDPOINT@", "https://s3.example.org", "@AUDIT_REGION@", "eu-central-1", "@AUDIT_BUCKET@", "audit-1").Replace(string(tmpl))
+		"@AUDIT_ENDPOINT@", "https://s3.example.org", "@AUDIT_REGION@", "eu-central-1", "@AUDIT_BUCKET@", "audit-1",
+		"@CHECK_ACCOUNT@", "", "@CHECK_SENDER@", `{"enabled":false}`).Replace(string(tmpl))
 	file := filepath.Join(root, "nexus.yaml")
 	if err := os.WriteFile(file, []byte(rendered), 0o600); err != nil {
 		t.Fatal(err)

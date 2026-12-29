@@ -74,7 +74,7 @@ Alert on `tee_watch_round_errors`, on the age of `tee_watch_last_round_timestamp
 
 ## What the operator controls
 
-Four instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
+Five instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
 instance (ssh keys, startup scripts, serial port input).
 
 | attribute | form | a wrong or hostile value can | it cannot |
@@ -82,6 +82,7 @@ instance (ssh keys, startup scripts, serial port input).
 | `trueopen-builder-address` | a Builder address | make the gateway useless: verifiers compare it with the chain | register keys, the operator key does that |
 | `trueopen-public-endpoint` | `https://host:port` | make the gateway unreachable | redirect clients, they take address and TLS key from the chain |
 | `trueopen-audit-storage` | JSON, below | lose, delay or withhold audit material, and show who uploads and downloads how much and when | reveal content, or make the chain judge a Worker's material as bad |
+| `trueopen-check-sender` | JSON, [below](#check-orders-test-networks-only), optional | spend what the session holds; send one user's orders to Workers that wait for their check | reach the paying account's key, or stop other orders |
 | `trueopen-intake` | `open` or `closed` | make the gateway take no orders | change what the gateway does with an order |
 
     {"endpoint": "https://name[:port]", "region": "...", "bucket": "...",
@@ -125,7 +126,26 @@ needed:
 - The chain has no rule that penalises or removes a gateway for taking no orders. It stays in the Builder set, is still drawn
   as one of the gateways of other orders, and must keep serving those.
 
-Apart from this switch the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
+### Check orders (test networks only)
+
+With `trueopen-check-sender` this gateway sends the check orders of the chain's admission check by itself (`check_sender` in
+`nexus.example.yaml`). Give it to one gateway of the network. It is read at start.
+
+    {"account": "trueopen1...", "session_id": "0x...", "key_armor": "...", "key_password": "...",
+     "max_orders_per_node_per_day": 10, "min_balance": 0,
+     "orders": [{"model_id": "...", "profile_version": 1, "task_type": "CHAT", "media_type": "application/json",
+                 "max_output_tokens": 64, "price_bid": 1000000, "max_fee": 100, "input": "... {{random}} ..."}]}
+
+- **An instance attribute is no secret store.** It is kept as plain text, and everyone who may read the project's metadata can
+  read the session key. Use a session of its own for this, with a spend cap and only as much in it as a few days of check orders
+  cost. `key_armor` is what `keys export` writes; the key of the paying account never goes here.
+- `mkimage` refuses a template with these values for any chain that is not a test chain. **Before mainnet** the key must be
+  delivered to the machine after a successful remote attestation, or be sealed to it.
+- The session can be opened on chain before the gateway starts. A later change needs a restart, and a restart loses the audit
+  keys in memory: wait until the gateway has no open audit material.
+- A mistake in the value costs only the check orders. The serial port says so, without the value.
+
+Apart from the intake switch and the check orders the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
 
 Audit material records and keys are in memory: after a restart the gateway cannot serve material it had locked before.
 

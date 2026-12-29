@@ -29,6 +29,8 @@ ingress:
 dispatch:
   # Written by teeinit from the attribute trueopen-intake. mkimage refuses an image without it.
   intake_file: /run/trueopen/order-intake
+  # Empty, and check_sender below off, unless the instance has the attribute trueopen-check-sender.
+  admission_check_account: "@CHECK_ACCOUNT@"
   record_idle_flush: true
   offer_input_max_bytes: 8388608
   input_refusal_limit: 2
@@ -41,6 +43,9 @@ dispatch:
     - {max_rtt_ms: 50, accept_timeout_ms: 1500}
     - {max_rtt_ms: 150, accept_timeout_ms: 2000}
     - {max_rtt_ms: 300, accept_timeout_ms: 2500}
+
+# Test networks only: the session key comes from an instance attribute. mkimage refuses it elsewhere.
+check_sender: @CHECK_SENDER@
 
 inline_media:
   max_output_bytes: 8388608
