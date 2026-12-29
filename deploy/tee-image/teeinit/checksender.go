@@ -76,6 +76,9 @@ var (
 	mediaTypePattern = regexp.MustCompile(`^[a-z0-9.+/-]{0,100}$`)
 )
 
+// manual: the orders of the account come from outside, and this Builder sends none itself.
+func (c *checkSender) manual() bool { return c.SessionID == "" }
+
 // parseCheckSender checks the form; nexus checks the rest and runs without check orders when it
 // refuses something. No error repeats a value: errors go to the console.
 func parseCheckSender(raw string) (*checkSender, error) {
@@ -91,9 +94,17 @@ func parseCheckSender(raw string) (*checkSender, error) {
 	if dec.Decode(&c) != nil || dec.More() {
 		return fault("not the expected JSON document")
 	}
-	switch {
-	case !builderAddressPattern.MatchString(c.Account):
+	if !builderAddressPattern.MatchString(c.Account) {
 		return fault("account is not a trueopen1... address")
+	}
+	// Only the account: its orders are check orders, and somebody else sends them.
+	if c.manual() {
+		if c.KeyArmor != "" || c.KeyPassword != "" || len(c.Orders) != 0 || c.MaxOrdersPerNodePerDay != 0 || c.MinBalance != 0 {
+			return fault("session_id is missing")
+		}
+		return &c, nil
+	}
+	switch {
 	case !sessionIDPattern.MatchString(c.SessionID):
 		return fault("session_id is not 0x and 64 lowercase hex characters")
 	case c.KeyArmor == "" || c.KeyPassword == "":
@@ -133,6 +144,9 @@ func checkInputFile(dir string, i int) string {
 
 // write puts the key and the inputs where only nexus reads them.
 func (c *checkSender) write(dir string, uid int) error {
+	if c.manual() {
+		return nil
+	}
 	files := map[string]string{filepath.Join(dir, "key"): c.KeyArmor, filepath.Join(dir, "password"): c.KeyPassword}
 	for i, o := range c.Orders {
 		files[checkInputFile(dir, i)] = o.Input
@@ -156,6 +170,8 @@ func (c *checkSender) config(dir string) (account, section string, err error) {
 	var out checkSenderConfig
 	if c != nil {
 		account = c.Account
+	}
+	if c != nil && !c.manual() {
 		out = checkSenderConfig{
 			Enabled: true, SessionID: c.SessionID, KeyFile: filepath.Join(dir, "key"), PasswordFile: filepath.Join(dir, "password"),
 			MaxOrdersPerNodePerDay: c.MaxOrdersPerNodePerDay, MinBalance: c.MinBalance,

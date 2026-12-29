@@ -59,6 +59,27 @@ func TestCheckSenderSettings(t *testing.T) {
 	}
 }
 
+// With the account alone its orders are check orders, but this gateway sends none itself.
+func TestCheckSenderAccountOnly(t *testing.T) {
+	c, err := parseCheckSender(`{"account":"` + goodAddress + `"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "check-sender")
+	if err := c.write(dir, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("files without a key: %v", err)
+	}
+	if account, section, err := c.config(dir); account != goodAddress || section != `{"enabled":false}` || err != nil {
+		t.Errorf("%q, %q, %v", account, section, err)
+	}
+	if _, err := parseCheckSender(`{"account":"` + goodAddress + `","key_password":"hunter2"}`); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("key without a session: %v", err)
+	}
+}
+
 // A refused value must not appear in the error, which goes to the console.
 func TestCheckSenderRefusals(t *testing.T) {
 	for name, raw := range map[string]string{

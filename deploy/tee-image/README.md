@@ -23,7 +23,8 @@ environment also go into the image; the build prints them.
   "does the chain run V1" fixed to yes, and fails when one misses something V1 demands.
   For any chain that is not a test chain the build stops unless `ingress.require_sdk_envelope` is `true`.
 
-`networks/testnet` is the configuration of trueopen-testnet-1. If a node changes its TLS key, the image must be rebuilt.
+`networks/testnet` is the configuration of trueopen-testnet-2. The chain id and the nodes are measured: for another chain, or when a
+node changes its TLS key, the image must be rebuilt, and the new image makes new keys.
 A rebuilt image has other measurements: add it to the signed release list first, then switch the gateway to it.
 
 ## Release
@@ -143,6 +144,7 @@ With `trueopen-check-sender` this gateway sends the check orders of the chain's 
   delivered to the machine after a successful remote attestation, or be sealed to it.
 - The session can be opened on chain before the gateway starts. A later change needs a restart, and a restart loses the audit
   keys in memory: wait until the gateway has no open audit material.
+- With `account` alone, the orders of that account go to the waiting Workers and somebody else has to send them. No key is needed.
 - A mistake in the value costs only the check orders. The serial port says so, without the value.
 
 Apart from the intake switch and the check orders the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
