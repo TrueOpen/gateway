@@ -125,6 +125,9 @@ const (
 	// dispatch.max_offer_gate_wait_ms for their offers out to be answered; their ticket times out
 	// unsent.
 	SkipOfferGateWait = "offer_gate_wait"
+	// SkipCheckOrderOut counts Workers passed over by a check order because another one of the
+	// model is on its way to them; their ticket times out unsent.
+	SkipCheckOrderOut = "check_order_out"
 )
 
 // Outcome is how one ticket of a Worker ended.

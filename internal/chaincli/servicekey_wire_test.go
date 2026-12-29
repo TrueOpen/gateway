@@ -39,13 +39,17 @@ import (
 
 const wireTestPrefix = "trueopen"
 
-// hubQueryStub implements only CurrentServiceKey; UnimplementedQueryHandler is the fallback for the rest.
+// hubQueryStub implements CurrentServiceKey and AdmissionChecks; UnimplementedQueryHandler is the fallback for the rest.
 type hubQueryStub struct {
 	hubv1connect.UnimplementedQueryHandler
 	got      *hubv1.QueryCurrentServiceKeyRequest
 	calls    int
 	response *hubv1.QueryCurrentServiceKeyResponse
 	err      error
+	// checks are the pages of AdmissionChecks; nil leaves it unimplemented.
+	checks [][]*hubv1.AdmissionCheckState
+	// height is the chain's, and lost counts the next pages that it no longer answers.
+	height, lost int
 }
 
 func (s *hubQueryStub) CurrentServiceKey(

@@ -443,7 +443,7 @@ func (d *Dispatcher) openRound(ctx context.Context, o *order) (bool, done) {
 	params := d.params.Load()
 	profile := dispatchdraw.Profile{ModelID: [32]byte(signedOrder.GetModelId()), Version: signedOrder.GetProfileVersion()}
 	drawStart := d.clock.Now()
-	draw, err := d.cfg.Drawer.Draw(ctx, [32]byte(signedOrder.GetSessionId()), st.Sequence, esh, profile, params.MaxDrawAttempts)
+	draw, err := d.draw(ctx, signedOrder, st.Sequence, profile, params.MaxDrawAttempts)
 	drawTook := d.clock.Now().Sub(drawStart)
 	d.cfg.Metrics.ObserveStage(opsmetrics.StageDraw, drawTook)
 	o.timing.Add("draw", drawTook)
@@ -810,6 +810,8 @@ func (d *Dispatcher) issue(ctx context.Context, o *order, cand dispatchdraw.Cand
 		skip = SkipV1EnvPaused
 	case !d.cfg.Streams.Connected(operator):
 		skip = opsmetrics.SkipUnreachable
+	case !d.takeCheckTurn(o, operator):
+		skip = opsmetrics.SkipCheckOrderOut
 	}
 	if skip == "" {
 		// The offer gate (dispatch.max_offers_out_per_worker): an order that has to wait for this
@@ -1322,6 +1324,7 @@ func (d *Dispatcher) fail(o *order, reason error) done {
 	// Held input refusals count only against an order another Worker accepted; one that fails,
 	// at the refusal limit or otherwise, charges none of them.
 	st.takeHeldRefusers()
+	d.endCheckTurn(o)
 	d.quotaRelease(st)
 	if err := d.saveWithEvidence(st); err != nil {
 		d.log.Error("failed dispatch not written", "session_id", st.SessionID, "order_sequence", st.Sequence, "err", err)

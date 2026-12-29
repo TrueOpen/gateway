@@ -354,6 +354,9 @@ type Config struct {
 	Streams    Streams
 	Handraises Handraises
 	Drawer     Drawer
+	// CheckOrders lists the Workers that wait for an admission check; the orders of
+	// Dispatch.AdmissionCheckAccount go to them. nil has no check orders.
+	CheckOrders CheckOrders
 	Keys       Keys
 	Inputs     Inputs
 	Recorder   Recorder
@@ -428,6 +431,8 @@ type Dispatcher struct {
 	v1Pause v1PauseSlot
 	// offers bounds the offers out to one Worker at a time (dispatch.max_offers_out_per_worker).
 	offers *offerGate
+	// checks gives a Worker one check order at a time.
+	checks checkTurns
 
 	affinityMu      sync.Mutex
 	affinitySalt    [32]byte
@@ -865,7 +870,7 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 		return err
 	}
 	model := signed.GetOrder().GetModelId()
-	if len(model) != 32 {
+	if len(model) != 32 || d.isCheckOrder(signed.GetOrder()) {
 		return nil
 	}
 	if pool, ok := d.cfg.Drawer.CachedPool(epoch, dispatchdraw.Profile{ModelID: [32]byte(model), Version: signed.GetOrder().GetProfileVersion()}); ok {
@@ -1027,6 +1032,7 @@ func (d *Dispatcher) Recorded(sessionID string, sequence, height uint64) error {
 		return fmt.Errorf("delete dispatch state: %w", err)
 	}
 	d.quotaSettle(sessionID, sequence)
+	d.checks.release(o.key())
 	d.forget(o)
 	d.kickParked(sessionID)
 	return nil
