@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -152,6 +153,8 @@ func WithReadMaxBytes(maxMessageBytes uint64) Option {
 }
 
 type Server struct {
+	// local serves OpenTaskLocally once the Server has started.
+	local                atomic.Pointer[http.Handler]
 	log                  *slog.Logger
 	cfg                  config.IngressConfig
 	h                    Handler
@@ -330,6 +333,7 @@ func (s *Server) handler() http.Handler {
 		serviceOptions = append(serviceOptions, withReplayCache(s.replayCache))
 	}
 	service := newService(s.h, s.auth, serviceOptions...)
+	s.setLocal(service)
 	path, legacyHandler := nexusv1connect.NewIngressAPIHandler(service, legacyHandlerOptions...)
 	// The request body of a dispatch stream is the whole uplink of a long-lived connection, so it
 	// keeps only the per-message limit and never the cumulative body cap.

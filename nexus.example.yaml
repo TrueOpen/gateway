@@ -195,7 +195,7 @@ dispatch:
   # the Workers that wait for that and to nobody else. Use the account for nothing else, and set it
   # only on a chain that has the rule. Set it on ONE Builder of the network: a Worker is offered one
   # check order at a time, and two Builders would not know of each other's. Empty: this Builder
-  # sends no check orders.
+  # sends no check orders. check_sender below sends them by itself.
   admission_check_account: ""
   # State the walk rule in every dispatch record. In this order:
   #   1. the chain is upgraded to a version that knows DispatchRecordV1.walk_rule: an earlier one
@@ -315,6 +315,36 @@ dispatch:
   # RECORD_REJECTED, ASSIGN_TIMEOUT, an ended takeover) keeps its events readable by its owner
   # through GetTaskEvents and GetTaskStatus. Wall time; must be positive.
   failed_order_retention: 24h
+
+# Send the check orders of the chain's admission check from this Builder: one paid order to each
+# Worker that waits for its check. The account of dispatch.admission_check_account opens a session
+# with this Builder, funds it, and registers the address of key_file (logged at the start) as the
+# session's key, with a spend cap and an expiry height. This Builder never needs the key of the
+# account itself. When the session runs low, is closed or its key expires, only the check orders
+# stop, with the alert admission_check_orders_stopped. The same alert at the start tells of a mistake
+# in this section: the Builder runs, without check orders. Set it on ONE Builder, like the account.
+check_sender:
+  enabled: false
+  session_id: ""
+  # Keystore of the session key, as written by `keys export`, and the file with its passphrase.
+  key_file: ""
+  password_file: ""
+  # How often to look who waits.
+  interval: 30s
+  # Check orders one operator gets in a UTC day, all models together.
+  max_orders_per_node_per_day: 10
+  # Stop below this much left to spend, in atomic units. The largest max_fee below always applies.
+  min_balance: 0
+  # One order for each model. In the input file every {{random}} becomes 16 random hex characters
+  # and every {{seed}} a random whole number, new for each order; it needs at least one of them.
+  orders: []
+  #  - model_id: "<64 lowercase hex>"
+  #    profile_version: 1
+  #    task_type: CHAT
+  #    input_file: ./check-inputs/chat.json
+  #    max_output_tokens: 64
+  #    price_bid: 1000000
+  #    max_fee: 100
 
 # IngressAPI.SubmitModelSupportConfirmation: Cortex nodes hand this Builder their service-key-signed
 # model support confirmations (one per operator and epoch); the Builder account batches them into

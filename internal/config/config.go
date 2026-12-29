@@ -31,6 +31,7 @@ type Config struct {
 	OutputDelivery OutputDeliveryConfig `yaml:"output_delivery"`
 	TaskData       TaskDataConfig       `yaml:"task_data"`
 	Dispatch       DispatchConfig       `yaml:"dispatch"`
+	CheckSender    CheckSenderConfig    `yaml:"check_sender"`
 	SupportRelay   SupportRelayConfig   `yaml:"support_relay"`
 	ShieldRelay    ShieldRelayConfig    `yaml:"shield_relay"`
 	NodeInventory  NodeInventoryConfig  `yaml:"node_inventory"`
@@ -1286,6 +1287,7 @@ func defaults() Config {
 			GasLimit: 200000,
 		},
 		Dispatch:      defaultDispatch(),
+		CheckSender:   defaultCheckSender(),
 		SupportRelay:  defaultSupportRelay(),
 		ShieldRelay:   defaultShieldRelay(),
 		NodeInventory: defaultNodeInventory(),

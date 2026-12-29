@@ -74,6 +74,10 @@ type yamlPathFields struct {
 		VRFKeyFiles                     *[]string `yaml:"vrf_key_files"`
 		VRFKeyPasswordFile              *string   `yaml:"vrf_key_password_file"`
 	} `yaml:"identity"`
+	CheckSender struct {
+		KeyFile      *string `yaml:"key_file"`
+		PasswordFile *string `yaml:"password_file"`
+	} `yaml:"check_sender"`
 	Diffusion struct {
 		LoraStore struct {
 			Dir             *string `yaml:"dir"`
@@ -137,6 +141,17 @@ func resolveYAMLPaths(path string, data []byte, cfg *Config) error {
 	}
 	if fields.Ingress.TLS.KeyFile != nil {
 		cfg.Ingress.TLS.KeyFile = resolveRelativePath(baseDir, cfg.Ingress.TLS.KeyFile)
+	}
+	if fields.CheckSender.KeyFile != nil {
+		cfg.CheckSender.KeyFile = resolveRelativePath(baseDir, cfg.CheckSender.KeyFile)
+	}
+	if fields.CheckSender.PasswordFile != nil {
+		cfg.CheckSender.PasswordFile = resolveRelativePath(baseDir, cfg.CheckSender.PasswordFile)
+	}
+	for i := range cfg.CheckSender.Orders {
+		if o := &cfg.CheckSender.Orders[i]; o.InputFile != "" {
+			o.InputFile = resolveRelativePath(baseDir, o.InputFile)
+		}
 	}
 	if fields.Identity.KeystoreFile != nil {
 		cfg.Identity.KeystoreFile = resolveRelativePath(baseDir, cfg.Identity.KeystoreFile)

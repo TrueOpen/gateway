@@ -137,6 +137,9 @@ const (
 	// NSSDKAuthReplay holds accepted SDK request envelope nonces until their expiry timestamp;
 	// key = zero-padded expires_at_ms:sha256(replay_key) hex, empty value.
 	NSSDKAuthReplay Namespace = "sdk_auth_replay"
+	// NSCheckSender holds the check order on its way and how many each operator got this day (package
+	// checksender).
+	NSCheckSender Namespace = "check_sender"
 )
 
 type Store interface {

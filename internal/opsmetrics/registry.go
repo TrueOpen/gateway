@@ -86,6 +86,10 @@ const (
 	// CounterReplayCache counts "nonces_not_persisted": accepted request nonces whose record did not
 	// reach the disk. A restart before they expire would accept those requests once more.
 	CounterReplayCache = "replay_cache"
+	// CounterCheckOrders counts the check orders this Builder sends (package checksender): "sent",
+	// "refused", "recorded", "not_recorded", and once an hour the reason they are stopped for:
+	// "funds_low", "session_key", "session_unusable" or "panic"; "misconfigured" once at the start.
+	CounterCheckOrders = "check_orders"
 )
 
 // Winner class labels for CounterWinnerClass.
