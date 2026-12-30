@@ -354,6 +354,9 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	if err := cfg.Probe.Validate(); err != nil {
 		return nil, err
 	}
+	if err := cfg.Metrics.Validate(); err != nil {
+		return nil, err
+	}
 	if err := cfg.V1.Validate(cfg.Chain); err != nil {
 		return nil, err
 	}
@@ -1393,6 +1396,9 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		opsBefore = "order-dispatch"
 	}
 	modules = insertBefore(modules, opsBefore, module{"ops", monitor.Start, monitor.Stop})
+	if processMetrics := newProcessMetrics(log, cfg.Metrics, taskChain, v1w.events, ing, streams); processMetrics != nil {
+		modules = append(modules, module{"process-metrics", processMetrics.Start, processMetrics.Stop})
+	}
 
 	app := &App{
 		cfg:              cfg,

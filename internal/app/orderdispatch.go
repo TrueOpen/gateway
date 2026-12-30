@@ -92,7 +92,9 @@ type orderDispatch struct {
 	// Drain is the operator's optional drain: it stops new orders, tickets and takeovers.
 	Drain  *drain.Controller
 	Intake *ops.Intake
-	params func(context.Context) (orderParams, error)
+	// FeeCover stops new orders while this Builder could not send their records.
+	FeeCover *ops.FeeCover
+	params   func(context.Context) (orderParams, error)
 	// paramsFailed counts the refreshes of params that failed since the last one that succeeded.
 	paramsFailed int
 	// readSession reads a session from the chain, without the session cache, which would follow
@@ -197,7 +199,7 @@ type orderDispatchDeps struct {
 	// CheckOrders lists who waits for a check order; nil sends none.
 	CheckOrders dispatcher.CheckOrders
 	Metrics     *opsmetrics.Registry
-	Log      *slog.Logger
+	Log         *slog.Logger
 }
 
 // orderParams are the task params the order path applies.
@@ -395,8 +397,15 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	}
 	od.Recorder.SetTakeovers(od.Takeovers)
 	od.Intake = ops.NewIntake(deps.Config.IntakeFile, deps.Metrics, deps.Log)
+	if chain, ok := deps.TaskChain.(interface {
+		QueryFeeCover(ctx context.Context, gateway, payer string) (chaincli.FeeCover, error)
+	}); ok {
+		od.FeeCover = ops.NewFeeCover(func(ctx context.Context) (chaincli.FeeCover, error) {
+			return chain.QueryFeeCover(ctx, deps.BuilderAddress, deps.Signer.Address())
+		}, deps.Metrics, deps.Log)
+	}
 	od.Drain, err = drain.New(drain.Config{
-		Closed: od.Intake.Closed,
+		Closed: func() bool { return od.Intake.Closed() || od.FeeCover.Closed() },
 		Store:  deps.Store, LocalPubKey: func() string { return hex.EncodeToString(deps.Signer.PubKeyCompressed()) }, Holds: deps.Signer.Holds,
 		Log:        deps.Log,
 		OnDraining: od.Takeovers.EndUnsent,

@@ -58,6 +58,7 @@ type client struct {
 	latestBlock latestBlockClient
 	cometInfo   cometInfoClient
 	nodeConfig  nodeConfigClient // cosmos.base.node.v1beta1.Service (minimum-gas-prices)
+	bank        bankBalanceClient
 	gasPrice    minGasPriceCache
 
 	taskEvents  taskv1connect.TaskEventServiceClient
@@ -105,6 +106,7 @@ func New(log *slog.Logger, cfg config.ChainConfig, options ...Option) Client {
 	latestBlock := newCosmosLatestBlockClient(grpcHTTP, grpcBase, connect.WithGRPC())
 	cometInfo := newCosmosCometInfoClient(grpcHTTP, grpcBase, connect.WithGRPC())
 	nodeConfig := newCosmosNodeConfigClient(grpcHTTP, grpcBase, connect.WithGRPC())
+	bank := newCosmosBankClient(grpcHTTP, grpcBase, connect.WithGRPC())
 
 	// Event streams are long-lived connections: no client Timeout; the lifetime is controlled by ctx.
 	streamHTTP := &http.Client{Transport: h2cTransport}
@@ -122,6 +124,7 @@ func New(log *slog.Logger, cfg config.ChainConfig, options ...Option) Client {
 		latestBlock: latestBlock,
 		cometInfo:   cometInfo,
 		nodeConfig:  nodeConfig,
+		bank:        bank,
 		taskEvents:  taskEvents,
 		hubEvents:   hubEvents,
 		events:      make(chan ChainEvent, 256),
@@ -935,6 +938,29 @@ func (c *client) Syncing(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("query syncing: %s", redactSensitiveText(err.Error()))
 	}
 	return resp.Msg.GetSyncing(), nil
+}
+
+// BlockTimeReader reads the time of the newest block; the client New returns implements it.
+type BlockTimeReader interface {
+	LatestBlockTime(ctx context.Context) (time.Time, error)
+}
+
+var _ BlockTimeReader = (*client)(nil)
+
+// LatestBlockTime queries CometBFT GetLatestBlock and returns the time in its header.
+func (c *client) LatestBlockTime(ctx context.Context) (time.Time, error) {
+	if c.latestBlock == nil {
+		return time.Time{}, fmt.Errorf("query latest block time: latest-block gRPC client is not configured")
+	}
+	resp, err := c.latestBlock.GetLatestBlock(ctx, connect.NewRequest(&cmtv1beta1.GetLatestBlockRequest{}))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("query latest block time: %s", redactSensitiveText(err.Error()))
+	}
+	at := resp.Msg.GetBlock().GetHeader().GetTime()
+	if at.GetSeconds() <= 0 {
+		return time.Time{}, fmt.Errorf("query latest block time: GetLatestBlock returned an invalid header")
+	}
+	return at.AsTime(), nil
 }
 
 // LatestBlockHeader queries CometBFT GetLatestBlock and returns (chain_id, height).
