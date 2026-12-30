@@ -384,6 +384,12 @@ shield_relay:
   batch_window_ms: 50
   max_batch_size: 32
 
+# Health of this process as numbers in the Prometheus text format at GET /metrics: memory,
+# goroutines, file descriptors, connection counts and the distance to the chain tip. It has no
+# authentication, so only a loopback address is accepted; empty serves nothing.
+metrics:
+  listen_addr: ""
+
 # Node GPU inventory reports (IngressAPI.ReportNodeInventory / ListNodeInventories /
 # GetNodeInventory): Cortex nodes report their GPUs signed by their service key, and this Builder
 # keeps the latest report per operator for explorers. Display data only: it never enters dispatch,

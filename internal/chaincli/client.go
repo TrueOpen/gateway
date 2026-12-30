@@ -937,6 +937,29 @@ func (c *client) Syncing(ctx context.Context) (bool, error) {
 	return resp.Msg.GetSyncing(), nil
 }
 
+// BlockTimeReader reads the time of the newest block; the client New returns implements it.
+type BlockTimeReader interface {
+	LatestBlockTime(ctx context.Context) (time.Time, error)
+}
+
+var _ BlockTimeReader = (*client)(nil)
+
+// LatestBlockTime queries CometBFT GetLatestBlock and returns the time in its header.
+func (c *client) LatestBlockTime(ctx context.Context) (time.Time, error) {
+	if c.latestBlock == nil {
+		return time.Time{}, fmt.Errorf("query latest block time: latest-block gRPC client is not configured")
+	}
+	resp, err := c.latestBlock.GetLatestBlock(ctx, connect.NewRequest(&cmtv1beta1.GetLatestBlockRequest{}))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("query latest block time: %s", redactSensitiveText(err.Error()))
+	}
+	at := resp.Msg.GetBlock().GetHeader().GetTime()
+	if at.GetSeconds() <= 0 {
+		return time.Time{}, fmt.Errorf("query latest block time: GetLatestBlock returned an invalid header")
+	}
+	return at.AsTime(), nil
+}
+
 // LatestBlockHeader queries CometBFT GetLatestBlock and returns (chain_id, height).
 func (c *client) LatestBlockHeader(ctx context.Context) (string, uint64, error) {
 	if c.latestBlock == nil {

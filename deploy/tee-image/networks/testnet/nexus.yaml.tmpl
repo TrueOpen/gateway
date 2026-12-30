@@ -11,6 +11,10 @@ log:
   format: json
   file: ""
 
+# Loopback only; teeinit prints these numbers on the serial console once a minute.
+metrics:
+  listen_addr: "127.0.0.1:9464"
+
 ingress:
   listen_addr: ":8080"
   # As on the running gateways. Only GetTaskEvents and PrepareChallenge, which return task metadata,

@@ -190,8 +190,10 @@ type Server struct {
 
 	srv    *http.Server
 	listen func(network, address string) (net.Listener, error)
-	mu     sync.Mutex
-	ln     net.Listener
+	// connections counts the open connections of the listener.
+	connections atomic.Int64
+	mu          sync.Mutex
+	ln          net.Listener
 }
 
 // Addr returns the actual listen address (how the port is obtained when ListenAddr is :0); empty string before start.
@@ -235,6 +237,7 @@ func (s *Server) Start(_ context.Context) error {
 		return fmt.Errorf("listen ingress %q: %w", s.cfg.ListenAddr, err)
 	}
 	addr := ln.Addr().String()
+	ln = &countingListener{Listener: ln, open: &s.connections}
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()

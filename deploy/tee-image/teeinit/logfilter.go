@@ -167,8 +167,11 @@ var nexusRestarts atomic.Int64
 // the VM besides nexus's own public endpoints.
 func heartbeat() {
 	for {
-		logf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s load1=%s log_lines_dropped=%d intake=%s",
-			firstField("/proc/uptime"), nexusRestarts.Load(), memAvailable(), firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
+		mem := meminfo()
+		logf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s mem_cached_kb=%s mem_anon_kb=%s load1=%s log_lines_dropped=%d intake=%s",
+			firstField("/proc/uptime"), nexusRestarts.Load(), mem("MemAvailable"), mem("Cached"), mem("AnonPages"),
+			firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
+		reportMetrics()
 		for range 12 {
 			reportSockets()
 			time.Sleep(5 * time.Second)
@@ -185,12 +188,15 @@ func firstField(path string) string {
 	return fields[0]
 }
 
-func memAvailable() string {
+// meminfo returns a reader of the values in one snapshot of /proc/meminfo.
+func meminfo() func(name string) string {
 	raw, _ := os.ReadFile("/proc/meminfo")
 	lines := strings.Split(string(raw), "\n")
-	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "MemAvailable:") })
-	if i < 0 {
-		return "?"
+	return func(name string) string {
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, name+":") })
+		if i < 0 {
+			return "?"
+		}
+		return strings.Fields(lines[i])[1]
 	}
-	return strings.Fields(lines[i])[1]
 }

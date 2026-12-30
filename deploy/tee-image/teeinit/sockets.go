@@ -10,8 +10,8 @@ import (
 )
 
 // The operator cannot look into the VM, so it reports what accepts connections: one line whenever
-// the set of listening sockets changes. Port 8080 and the loopback chain tunnel are all there
-// should be.
+// the set of listening sockets changes. Port 8080, the loopback chain tunnels and the
+// loopback metrics port (metrics.go) are all there should be.
 var lastSockets string
 
 func reportSockets() {
