@@ -27,6 +27,15 @@ type orderChain struct {
 	claimReads atomic.Int32
 	// tolerance is task params verification.input_token_tolerance.
 	tolerance atomic.Uint64
+	// feeCover answers QueryFeeCover; nil is a chain without a transaction policy.
+	feeCover func(gateway, payer string) chaincli.FeeCover
+}
+
+func (c *orderChain) QueryFeeCover(_ context.Context, gateway, payer string) (chaincli.FeeCover, error) {
+	if c.feeCover == nil {
+		return chaincli.FeeCover{}, nil
+	}
+	return c.feeCover(gateway, payer), nil
 }
 
 func (c *orderChain) QueryInputTokenTolerance(context.Context) (uint64, error) {
