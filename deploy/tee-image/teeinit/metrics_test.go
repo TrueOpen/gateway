@@ -14,12 +14,12 @@ import (
 func TestMetricsLinePrintsOnlyKnownNumbers(t *testing.T) {
 	served := strings.Join([]string{
 		"# TYPE nexus_goroutines gauge", "nexus_goroutines 812", "nexus_goroutines 999",
-		"nexus_open_fds 143", "nexus_block_age_seconds{quantile=\"0.95\"} 0.8123456", "nexus_block_age_seconds{quantile=\"1\"} 5.2",
+		"nexus_open_fds 143", "nexus_data_disk_bytes 7516192768", "nexus_data_disk_used_bytes 4096", "nexus_block_age_seconds{quantile=\"0.95\"} 0.8123456", "nexus_block_age_seconds{quantile=\"1\"} 5.2",
 		"nexus_event_lag_blocks{quantile=\"0.5\"} 1",
 		"nexus_orders{task=\"0xabc\"} 1", "nexus_open_fds{task=\"0xabc\"} 1", "nexus_max_fds secret", "nexus_max_fds 1 secret",
 		"nexus_resident_memory_bytes -1", "task_0xabc 1", "",
 	}, "\n")
-	const want = " goroutines=812 fds=143 block_age_s_p95=0.812 block_age_s_max=5.2 event_lag_blocks_p50=1"
+	const want = " goroutines=812 fds=143 disk_bytes=7516192768 disk_used_bytes=4096 block_age_s_p95=0.812 block_age_s_max=5.2 event_lag_blocks_p50=1"
 	if got := metricsLine(served); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

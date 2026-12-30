@@ -6,7 +6,7 @@ import (
 )
 
 // MetricsConfig serves the health of the process (memory, goroutines, file descriptors, connection
-// counts, distance to the chain tip) at GET /metrics on a listener of its own.
+// counts, data disk, distance to the chain tip) at GET /metrics on a listener of its own.
 type MetricsConfig struct {
 	// ListenAddr is a loopback IP address and port; empty serves nothing.
 	ListenAddr string `yaml:"listen_addr"`

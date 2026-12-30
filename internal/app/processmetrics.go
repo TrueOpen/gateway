@@ -14,14 +14,14 @@ import (
 // newProcessMetrics builds the loopback metrics endpoint; nil without metrics.listen_addr. events
 // is nil while the V1 event bus is off.
 func newProcessMetrics(log *slog.Logger, cfg config.MetricsConfig, chain chaincli.Client, events *v1events.Bus,
-	ing *ingress.Server, streams *dispatchstream.Hub,
+	ing *ingress.Server, streams *dispatchstream.Hub, dataDisk func() (total, used uint64, err error),
 ) *ops.ProcessMetrics {
 	if cfg.ListenAddr == "" {
 		return nil
 	}
 	c := ops.ProcessMetricsConfig{
 		ListenAddr: cfg.ListenAddr, Connections: ing.OpenConnections,
-		Streams: func() int { return len(streams.Operators()) }, Log: log,
+		Streams: func() int { return len(streams.Operators()) }, DataDisk: dataDisk, Log: log,
 	}
 	if reader, ok := chain.(chaincli.BlockTimeReader); ok {
 		c.BlockTime = reader.LatestBlockTime

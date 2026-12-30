@@ -23,6 +23,10 @@ func filesystemUsage(path string) (uint64, uint64, error) {
 	return total, total - available, nil
 }
 
+// DiskUsage returns the size and the used bytes of the file system of the store, the numbers the
+// store refuses uploads by (Config.DiskAcceptWatermarkPercent).
+func (s *Store) DiskUsage() (total, used uint64, err error) { return s.diskUsage(s.root) }
+
 func syncDirectory(path string) error {
 	dir, err := os.Open(path)
 	if err != nil {

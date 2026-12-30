@@ -1396,7 +1396,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		opsBefore = "order-dispatch"
 	}
 	modules = insertBefore(modules, opsBefore, module{"ops", monitor.Start, monitor.Stop})
-	if processMetrics := newProcessMetrics(log, cfg.Metrics, taskChain, v1w.events, ing, streams); processMetrics != nil {
+	if processMetrics := newProcessMetrics(log, cfg.Metrics, taskChain, v1w.events, ing, streams, taskStore.DiskUsage); processMetrics != nil {
 		modules = append(modules, module{"process-metrics", processMetrics.Start, processMetrics.Stop})
 	}
 
