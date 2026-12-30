@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -226,6 +227,8 @@ type Drawer interface {
 	// CachedPool returns the dispatch pool of profile at ep when an earlier draw already read it,
 	// without reading the chain.
 	CachedPool(ep dispatchdraw.Epoch, profile dispatchdraw.Profile) (*dispatchdraw.Pool, bool)
+	// Pool returns the dispatch pool of profile at ep, reading it from the chain when no draw has.
+	Pool(ctx context.Context, ep dispatchdraw.Epoch, profile dispatchdraw.Profile) (*dispatchdraw.Pool, error)
 	// StartHeight returns the first height of epoch.
 	StartHeight(ctx context.Context, epoch uint64) (uint64, error)
 }
@@ -812,12 +815,12 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 // the user retries this Builder later, so it is checked before any NO_CAPACITY answer), this
 // Builder's current service key is revoked (revokedKey), its Builder VRF key cannot prove the
 // order's epoch (vrfKeyNotReady), the order retries a failed sequence whose earlier attempts in
-// the same epoch and binding generation used up its members or max_skips (exhaustedRetry) or
-// followed a later walk rule than its own (earlierWalkRefused), the
+// the same epoch and binding generation used up its members or max_skips or drew from another
+// pool (exhaustedRetry) or followed a later walk rule than its own (earlierWalkRefused), the
 // latest handraise root holds no admitted, unexpired handraise with a free slot for the order's
 // profile, or, when an earlier order of the epoch already read the order's pool, no such
-// handraise is a pool member's (the roster would be empty). The pool is not read for Probe:
-// building it reads every snapshot member from the chain. The walk decides the rest.
+// handraise is a pool member's (the roster would be empty). The pool is not read for a new
+// sequence: building it reads every snapshot member from the chain. The walk decides the rest.
 func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if d.draining() {
 		return fmt.Errorf("%w: %w", dispatchdraw.ErrNoCapacity, ErrDraining)
@@ -883,10 +886,10 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 // once: a retry in the epoch and binding generation of the earlier attempts continues their
 // cursor and skip count, or starts at rank 0 again without the members asked (walkFromStart), so
 // once no member is left to ask, or the skips passed max_skips, none is before the next epoch draws
-// the order afresh
-// (*dispatchdraw.EpochExhaustedError naming that epoch's first height). A retry in another epoch,
-// of a session bound elsewhere (a takeover) or since bound again, or whose session cannot be
-// read, is left to the walk.
+// the order afresh (*dispatchdraw.EpochExhaustedError naming that epoch's first height). The same
+// goes for a retry that draws from another pool than the earlier attempts, as an order for another
+// model does (otherPool). A retry in another epoch, of a session bound elsewhere (a takeover) or
+// since bound again, or whose session cannot be read, is left to the walk.
 func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch dispatchdraw.Epoch) error {
 	prev := d.get(stateKey(o.SessionID, o.OrderSequence))
 	if prev == nil {
@@ -902,6 +905,7 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 	skips := st.skipped(fromStart)
 	stakeless, pass := st.stakeless(), st.Pass
 	summary := st.skipSummary()
+	drawnFrom := slices.Clone(st.Members)
 	prev.mu.Unlock()
 	if !failed || !stored {
 		return nil
@@ -915,6 +919,8 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, skipsExhausted(skips, maxSkips, summary))
 	case !left && (!stakeless || pass >= 3):
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, membersExhausted(cursor, members, summary))
+	case d.otherPool(ctx, signed.GetOrder(), epoch, drawnFrom):
+		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, otherPoolReason)
 	default:
 		return nil
 	}

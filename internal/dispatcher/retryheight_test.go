@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TrueOpen/wire/dispatch"
+
+	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
 	"github.com/TrueOpen/nexus/internal/inflight"
@@ -193,4 +196,89 @@ func TestWalkExhaustionNamesTheRetryHeight(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A failed sequence sent again for another model, whose pool is another one, waits for the next
+// epoch. Probe says so at once, before the input is stored, with the reason and height of the walk.
+func TestProbeRefusesARetryForAnotherPool(t *testing.T) {
+	other := dispatchdraw.Profile{ModelID: fill32(0x78), Version: 1}
+	setup := func(t *testing.T, pool ...dispatch.RosterMember) (*env, string) {
+		e := newEnv(t)
+		e.drawer.others = map[dispatchdraw.Profile][]dispatch.RosterMember{other: pool}
+		e.handraises.also = []*taskv1.DispatchProfileV1{{ModelId: other.ModelID[:], ProfileVersion: 1}}
+		e.handraises.setRoot(0xd2, 2, op1, op3, op7)
+		return e, e.session(0xaa, 0)
+	}
+	fail := func(e *env, s string) {
+		e.dispatch(e.order(s, 0, 1))
+		e.accept()
+		e.refuse(s, 0)
+	}
+	forOther := func(o *taskv1.TaskOrderV3) { o.ModelId = other.ModelID[:] }
+
+	t.Run("another pool", func(t *testing.T) {
+		e, s := setup(t, member(op1), member(op3))
+		fail(e, s)
+		e.orderTerms = forOther
+		retry := e.order(s, 0, 2)
+		want := fmt.Sprintf("%v: epoch %d: %s; dispatchable_height=%d", dispatchdraw.ErrNoCapacity, testEpoch.Number, otherPoolReason, nextEpoch.ReferenceHeight)
+		var exhausted *dispatchdraw.EpochExhaustedError
+		err := e.d.Probe(context.Background(), retry)
+		if !errors.As(err, &exhausted) || err.Error() != want {
+			t.Fatalf("probe = %v\nwant    %s", err, want)
+		}
+
+		// The walk refuses the same order in the same words, and once it has, Probe still does: the
+		// stored order is of the other model by then, its rounds are not.
+		sent := len(e.streams.offers())
+		e.dispatch(retry)
+		e.wantNextEpoch(s, 0, sent)
+		failed := e.observer.snapshot().failed
+		if got := failed[len(failed)-1].Error(); got != want {
+			t.Fatalf("walk = %s\nwant   %s", got, want)
+		}
+		if err := e.d.Probe(context.Background(), e.order(s, 0, 3)); err == nil || err.Error() != want {
+			t.Fatalf("second probe = %v", err)
+		}
+
+		e.drawer.mu.Lock()
+		e.drawer.epoch = nextEpoch
+		e.drawer.mu.Unlock()
+		if err := e.d.Probe(context.Background(), retry); err != nil {
+			t.Fatalf("probe in the next epoch = %v", err)
+		}
+	})
+	t.Run("the same model", func(t *testing.T) {
+		e, s := setup(t, member(op1), member(op3))
+		fail(e, s)
+		if err := e.d.Probe(context.Background(), e.order(s, 0, 2)); err != nil {
+			t.Fatalf("probe = %v", err)
+		}
+	})
+	t.Run("the same members and weights", func(t *testing.T) {
+		e, s := setup(t, poolMembers...)
+		fail(e, s)
+		e.orderTerms = forOther
+		if err := e.d.Probe(context.Background(), e.order(s, 0, 2)); err != nil {
+			t.Fatalf("probe = %v", err)
+		}
+	})
+	t.Run("a pool that cannot be read", func(t *testing.T) {
+		e, s := setup(t, member(op1), member(op3))
+		fail(e, s)
+		e.drawer.mu.Lock()
+		e.drawer.poolErr = errors.New("chain unreachable")
+		e.drawer.mu.Unlock()
+		e.orderTerms = forOther
+		if err := e.d.Probe(context.Background(), e.order(s, 0, 2)); err != nil {
+			t.Fatalf("probe = %v", err)
+		}
+	})
+	t.Run("a sequence never sent", func(t *testing.T) {
+		e, s := setup(t, member(op1), member(op3))
+		e.orderTerms = forOther
+		if err := e.d.Probe(context.Background(), e.order(s, 0, 1)); err != nil {
+			t.Fatalf("probe = %v", err)
+		}
+	})
 }

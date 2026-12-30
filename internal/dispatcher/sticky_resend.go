@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/TrueOpen/wire/dispatch"
 	"google.golang.org/protobuf/proto"
@@ -13,6 +14,32 @@ import (
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
 	"github.com/TrueOpen/nexus/internal/inflight"
 )
+
+// otherPoolReason is the reason of a sequence sent again as an order that draws from another pool.
+const otherPoolReason = "the order sent again draws from another pool than the first round of the sequence"
+
+// otherPoolReadTimeout bounds how long a resent order's answer waits for its pool to be read.
+const otherPoolReadTimeout = 2 * time.Second
+
+// otherPool reports whether o, sent again on a sequence whose earlier rounds in the epoch drew
+// members, is certain to fail recheckSticky's pool check. The pool is normally built already; one
+// that is not is read here, since the walk needs it next anyway. Whatever is not certain (the pool
+// cannot be read in time, or is empty) is left to the walk, as is a check order, which does not
+// draw from the pool.
+func (d *Dispatcher) otherPool(ctx context.Context, o *taskv1.TaskOrderV3, epoch dispatchdraw.Epoch, members []dispatch.RosterMember) bool {
+	model := o.GetModelId()
+	if len(members) == 0 || len(model) != 32 || d.isCheckOrder(o) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, otherPoolReadTimeout)
+	defer cancel()
+	pool, err := d.cfg.Drawer.Pool(ctx, epoch, dispatchdraw.Profile{ModelID: [32]byte(model), Version: o.GetProfileVersion()})
+	if err != nil {
+		d.log.Warn("pool of a resent order not read; the walk decides whether it can go on", "epoch", epoch.Number, "err", err)
+		return false
+	}
+	return len(pool.Members) > 0 && !samePool(pool.Members, members)
+}
 
 // recheckSticky decides stickiness again for a failed sequence that was sent again in the epoch
 // and binding generation of its earlier rounds. The order was drawn with the sticky state an
@@ -36,7 +63,7 @@ import (
 func (d *Dispatcher) recheckSticky(ctx context.Context, o *order, session inflight.Session, draw *dispatchdraw.Draw) (wait bool, reason error) {
 	st := o.st
 	if !samePool(draw.Drawn, st.Members) {
-		return false, d.waitForNextEpoch(ctx, st, "the order sent again draws from another pool than the first round of the sequence")
+		return false, d.waitForNextEpoch(ctx, st, otherPoolReason)
 	}
 	if d.cfg.Dispatch.EnableNonblockingSticky || d.cfg.Dispatch.EnablePrefixAffinity || d.billingDemotionActive() {
 		return false, nil

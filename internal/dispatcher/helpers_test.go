@@ -414,8 +414,8 @@ type fakeDrawer struct {
 	readyAsked []dispatchdraw.Epoch
 	// cached is the pool CachedPool holds, nil for none.
 	cached *dispatchdraw.Pool
-	// startErr fails StartHeight.
-	startErr error
+	// startErr fails StartHeight; poolErr fails Pool.
+	startErr, poolErr error
 	// others are the members drawn for profiles other than testProfile.
 	others map[dispatchdraw.Profile][]dispatch.RosterMember
 }
@@ -433,6 +433,22 @@ func (d *fakeDrawer) CachedPool(_ dispatchdraw.Epoch, profile dispatchdraw.Profi
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.cached, d.cached != nil && profile == testProfile
+}
+
+// Pool holds the members Draw draws.
+func (d *fakeDrawer) Pool(_ context.Context, ep dispatchdraw.Epoch, profile dispatchdraw.Profile) (*dispatchdraw.Pool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.poolErr != nil {
+		return nil, d.poolErr
+	}
+	members := d.drawn
+	if profile != testProfile {
+		if members = d.others[profile]; members == nil {
+			return nil, fmt.Errorf("unexpected profile %v", profile)
+		}
+	}
+	return dispatchdraw.NewPool(ep, profile, members), nil
 }
 
 func (d *fakeDrawer) Ready(_ context.Context, ep dispatchdraw.Epoch) error {
