@@ -124,9 +124,7 @@ func checkFiles(t *testing.T, task [32]byte, facts TaskFacts, files []auditmater
 	if err != nil {
 		t.Fatal(err)
 	}
-	cf := resolveFacts("c4-chain", task, key, env, facts)
-	cf.EnvelopeSize, cf.EnvelopeHash = uint64(len(env)), sha256.Sum256(env)
-	r := auditmaterial.CheckEnvelope(env, key, cf)
+	r := checkEnvelope("c4-chain", task, key, env, uint64(len(env)), sha256.Sum256(env), facts)
 	r.Bundle.Zero()
 	return r.Item
 }

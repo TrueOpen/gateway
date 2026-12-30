@@ -124,9 +124,7 @@ func Classify(in RecheckInput) Ruling {
 		return infra(observed[:], "no key with the receipt's fingerprint authenticates the envelope")
 	}
 	fp := auditmaterial.Fingerprint(in.ChainID, in.TaskID, *key)
-	facts := resolveFacts(in.ChainID, in.TaskID, *key, in.Envelope, in.Facts)
-	facts.EnvelopeSize, facts.EnvelopeHash = uint64(len(in.Envelope)), observed
-	result := auditmaterial.CheckEnvelope(in.Envelope, *key, facts)
+	result := checkEnvelope(in.ChainID, in.TaskID, *key, in.Envelope, uint64(len(in.Envelope)), observed, in.Facts)
 	result.Bundle.Zero()
 	if result.Passed() {
 		return Ruling{

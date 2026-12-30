@@ -764,9 +764,7 @@ func (s *Service) confirm(ctx context.Context, m *nexusv1.AuditUploadConfirmRequ
 		settled = true
 		return nil, errStoredBytesDiffer
 	}
-	checkFacts := resolveFacts(s.cfg.ChainID, taskID, key, envelope, facts)
-	checkFacts.EnvelopeSize, checkFacts.EnvelopeHash = t.size, t.cipherHash
-	result := auditmaterial.CheckEnvelope(envelope, key, checkFacts)
+	result := checkEnvelope(s.cfg.ChainID, taskID, key, envelope, t.size, t.cipherHash, facts)
 	result.Bundle.Zero()
 	if !result.Passed() {
 		s.dropLocked(ctx, th, bundleHex, t.dc, lockedKey, lockedVersion)
