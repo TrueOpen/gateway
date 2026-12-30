@@ -494,6 +494,9 @@ func (c *DiffusionChecker) checkOrderInput(ctx context.Context, order *taskv1.Ta
 		if err != nil {
 			return nil, err
 		}
+		if err := input.CheckText(); err != nil {
+			return nil, err
+		}
 		if _, _, err = entry.CheckSpeechRequest(order.GetGenerationParams().GetMaxOutputTokens(), order.GetTaskType(), input); err != nil {
 			return nil, err
 		}
@@ -514,12 +517,19 @@ func (c *DiffusionChecker) checkOrderInput(ctx context.Context, order *taskv1.Ta
 		if err != nil {
 			return nil, err
 		}
+		video := order.GetTaskType() == sharedv1.TaskType_TASK_TYPE_VIDEO_GENERATION
 		if entry.OrderInput == nil {
-			_, err := diffusion.ParseOrderInputForEntry(raw, entry)
-			return nil, err
+			input, err := diffusion.ParseOrderInputForEntry(raw, entry)
+			if err != nil {
+				return nil, err
+			}
+			return nil, input.CheckText(video)
 		}
 		input, err := diffusion.ParseRefOrderInput(raw, entry.OrderInput)
 		if err != nil {
+			return nil, err
+		}
+		if err := input.CheckText(video); err != nil {
 			return nil, err
 		}
 		w := order.GetGenerationParams().GetMaxOutputTokens()

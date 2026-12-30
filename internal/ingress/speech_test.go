@@ -53,6 +53,7 @@ func TestSpeechCheckerPreDispatchValidation(t *testing.T) {
 	}{
 		{"image input on a speech order", `{"prompt":"sunset","seed":"42","negative_prompt":"","guidance_milli":7500}`, "unknown_key", 50},
 		{"empty phonemes", `{"phonemes":"","voice":"af_heart","seed":"42"}`, "phonemes_empty", 50},
+		{"phonemes of a space", `{"phonemes":" ","voice":"af_heart","seed":"42"}`, "phonemes_empty", 50},
 		{"seed as a number", `{"phonemes":"h","voice":"af_heart","seed":42}`, "wrong_type", 50},
 		{"unknown voice", `{"phonemes":"həlˈɔ","voice":"zz_nobody","seed":"42"}`, diffusion.RequestVoiceNotRegistered, 50},
 		{"phoneme outside the alphabet", `{"phonemes":"həlˈɔx","voice":"af_heart","seed":"42"}`, diffusion.RequestPhonemeNotInAlphabet, 50},
