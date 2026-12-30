@@ -75,7 +75,7 @@ Alert on `tee_watch_round_errors`, on the age of `tee_watch_last_round_timestamp
 
 ## What the operator controls
 
-Five instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
+Six instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
 instance (ssh keys, startup scripts, serial port input).
 
 | attribute | form | a wrong or hostile value can | it cannot |
@@ -84,6 +84,7 @@ instance (ssh keys, startup scripts, serial port input).
 | `trueopen-public-endpoint` | `https://host:port` | make the gateway unreachable | redirect clients, they take address and TLS key from the chain |
 | `trueopen-audit-storage` | JSON, below | lose, delay or withhold audit material, and show who uploads and downloads how much and when | reveal content, or make the chain judge a Worker's material as bad |
 | `trueopen-check-sender` | JSON, [below](#check-orders-test-networks-only), optional | spend what the session holds; send one user's orders to Workers that wait for their check | reach the paying account's key, or stop other orders |
+| `trueopen-billing-check` | `on` or `off`, [below](#billing-check), optional | turn the gateway's own check of speech length off, so that every speech order is audited, or on | change the result of a check |
 | `trueopen-intake` | `open` or `closed` | make the gateway take no orders | change what the gateway does with an order |
 
     {"endpoint": "https://name[:port]", "region": "...", "bucket": "...",
@@ -147,7 +148,24 @@ With `trueopen-check-sender` this gateway sends the check orders of the chain's 
 - With `account` alone, the orders of that account go to the waiting Workers and somebody else has to send them. No key is needed.
 - A mistake in the value costs only the check orders. The serial port says so, without the value.
 
-Apart from the intake switch and the check orders the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
+### Billing check
+
+`trueopen-billing-check` turns the gateway's billing check (`billing_check` in `nexus.example.yaml`) on or off.
+
+- **It is not measured.** An attestation does not show whether the check is on. The operator of the gateway controls it.
+- **Off, the default: every speech order is audited.** The receipt then says that nobody checked the billed length, and the chain
+  audits each of those orders.
+- `on`: the gateway measures the length of the delivered audio itself and compares it with the length the Worker reports. An
+  order whose Worker does not report more than that, within the chain's tolerance, is audited at the normal rate. All others are
+  still audited every time.
+- Speech needs no billing spec for this, and the image holds none. Text needs one: with `on`, text orders are audited as with
+  `off`, but their receipts go on chain up to 1.5 seconds later (`v1.receipts.outcome_wait_ms`). Images and video do not change.
+- It is read at start. A later change needs a restart, and a restart loses the audit keys in memory: wait until the gateway has
+  no open audit material.
+- Without the attribute, or with any other value, the check is off and the gateway starts normally. The serial port shows
+  `billing check: on` or `billing check: off`, and a line of its own for a refused value, without the value.
+
+Apart from the intake switch, the check orders and the billing check the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
 
 Audit material records and keys are in memory: after a restart the gateway cannot serve material it had locked before.
 

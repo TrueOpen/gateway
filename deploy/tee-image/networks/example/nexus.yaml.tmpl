@@ -21,6 +21,11 @@ dispatch:
   # Written by teeinit from the attribute trueopen-intake. mkimage refuses an image without it.
   intake_file: /run/trueopen/order-intake
 
+# "on" or "off" in the attribute trueopen-billing-check, off without it. Off, every speech order is
+# audited. No spec_dir: speech needs none, and text orders are audited as with the check off.
+billing_check:
+  enabled: @BILLING_CHECK@
+
 payload_storage:
   max_bytes: 16777216
 

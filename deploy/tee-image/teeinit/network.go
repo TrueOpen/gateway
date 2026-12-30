@@ -119,6 +119,7 @@ type operatorInputs struct {
 	PublicEndpoint string
 	AuditStorage   auditStorage
 	CheckSender    *checkSender // nil: no check orders
+	BillingCheck   bool
 }
 
 // auditStorage is the S3 service with Object Lock that keeps this Builder's encrypted audit
@@ -237,6 +238,7 @@ func readOperatorInputs() (operatorInputs, error) {
 		return in, err
 	}
 	in.CheckSender = readCheckSender()
+	in.BillingCheck = readBillingCheck(logf)
 	return in, nil
 }
 
@@ -302,8 +304,8 @@ func renderConfig(tmpl string, in operatorInputs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Only the template of a test network has these.
-	pairs := []string{checkAccountMark, account, checkSenderMark, section}
+	// Not every template has these; the check orders are for test networks only.
+	pairs := []string{checkAccountMark, account, checkSenderMark, section, billingCheckMark, billingCheckSetting(in.BillingCheck)}
 	for _, p := range [][2]string{
 		{"@BUILDER_ADDRESS@", in.BuilderAddress},
 		{"@PUBLIC_ENDPOINT@", in.PublicEndpoint},
