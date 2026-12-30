@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -196,6 +197,76 @@ func TestReplacedPeerClientsCloseTheirConnections(t *testing.T) {
 	}
 	if left != 0 {
 		t.Fatalf("%d of %d connections are still open", left, opened)
+	}
+}
+
+// A call that runs while its client is replaced completes, and its connection ends afterwards.
+func TestReplacedPeerClientFinishesItsCall(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var requests, open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if requests.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		w.Header().Set("Content-Type", "application/proto")
+	}))
+	srv.EnableHTTP2 = true
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	defer releaseOnce()
+
+	pin := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	p := NewChainPeers(descriptorsWith(grpcEndpoint(srv.URL, hex.EncodeToString(pin[:]))))
+	var clock atomic.Int64
+	clock.Store(1_800_000_000_000)
+	p.now = func() time.Time { return time.UnixMilli(clock.Load()) }
+	var transports []*http.Transport
+	p.httpClient = func(e chaincli.ServiceEndpoint) (*http.Client, string, error) {
+		c, base, err := peerHTTPClient(e)
+		if err == nil {
+			transport := c.Transport.(*http.Transport)
+			transport.IdleConnTimeout = 200 * time.Millisecond
+			transports = append(transports, transport)
+		}
+		return c, base, err
+	}
+	running := make(chan error, 1)
+	go func() {
+		_, err := p.Sync(context.Background(), peerOperator, &nexusv1.SyncRequest{})
+		running <- err
+	}()
+	<-started
+	clock.Add(endpointTTL.Milliseconds())
+	if _, err := p.Sync(context.Background(), peerOperator, &nexusv1.SyncRequest{}); err != nil {
+		t.Fatalf("sync with the new client: %v", err)
+	}
+	select {
+	case err := <-running:
+		t.Fatalf("the running sync ended with its client: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	releaseOnce()
+	if err := <-running; err != nil {
+		t.Fatalf("the sync that ran while its client was replaced: %v", err)
+	}
+	if len(transports) != 2 {
+		t.Fatalf("%d clients were built, want 2", len(transports))
+	}
+	for deadline := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections are still open", open.Load())
+		}
 	}
 }
 
