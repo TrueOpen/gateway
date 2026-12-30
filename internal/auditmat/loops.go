@@ -86,13 +86,14 @@ func (s *Service) FlushOutbox(ctx context.Context, tx Attester) (int, error) {
 		}
 		wait := uint64(OutboxResendAfter)
 		// The rule of the task itself, fixed when it was sampled. A chain without
-		// the rule does not know the commitment fields.
-		if view.GetPanel().GetJudge().GetMaterialCheckVersion() != 0 {
+		// the rule does not know the commitment fields. A rechecked order has no
+		// panel until its material is locked: a commitment held for it is sent.
+		if panel := view.GetPanel(); panel == nil || panel.GetJudge().GetMaterialCheckVersion() != 0 {
 			attached, err := s.attachCommitment(item, e)
 			if err != nil {
 				return 0, err
 			}
-			if !attached {
+			if !attached && panel != nil {
 				wait = OutboxNoCommitmentResend
 			}
 		}

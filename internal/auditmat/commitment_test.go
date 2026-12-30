@@ -168,3 +168,42 @@ func TestOutboxOmitsTheCommitmentUnderRuleZero(t *testing.T) {
 		t.Fatal("the commitment was sent")
 	}
 }
+
+// A rechecked order has no panel until its material is locked. The commitment
+// goes with the receipt all the same, also when it arrives after the receipt.
+func TestOutboxCarriesTheCommitmentOfARecheckedOrder(t *testing.T) {
+	c := newCommitRig(t)
+	c.chain.view(c.task).Panel = nil
+	c.enqueue(t)
+	ctx, att := context.Background(), &fakeAttester{}
+	flush := func(height uint64) int {
+		c.chain.setHeight(height)
+		n, err := c.svc.FlushOutbox(ctx, att)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := flush(100); n != 1 || att.attests[0].Items[0].WorkerServiceSignature != nil {
+		t.Fatalf("without a commitment: sent %d", n)
+	}
+	m := c.commitment(t, nil)
+	if err := c.submit(m); err != nil {
+		t.Fatal(err)
+	}
+	if n := flush(100 + OutboxResendAfter); n != 1 {
+		t.Fatalf("with the commitment: sent %d", n)
+	}
+	if item := att.attests[1].Items[0]; !bytes.Equal(item.WorkerServiceSignature, m.ServiceSignature) || item.WorkerServiceAuthorizationNonce != 3 {
+		t.Fatal("the commitment is missing")
+	}
+	lock := c.chain.view(c.task).Material
+	lock.Phase, lock.BundleHash, lock.SizeBytes, lock.KeyFingerprint = taskv1.V1MaterialPhaseV1_V1_MATERIAL_PHASE_V1_LOCKED, c.bundle, 100, c.fp
+	lock.HolderBuilder, lock.HolderBuilders = builderOp, []string{builderOp}
+	if n := flush(130); n != 0 {
+		t.Fatal("sent again after the lock")
+	}
+	if entries, _ := c.svc.store.Outbox(0); len(entries) != 0 {
+		t.Fatalf("%d entries left", len(entries))
+	}
+}
