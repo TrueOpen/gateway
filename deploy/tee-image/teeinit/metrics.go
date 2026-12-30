@@ -19,6 +19,7 @@ var metricNames = map[string]string{
 	"nexus_go_heap_objects_bytes": "go_heap_bytes", "nexus_go_memory_bytes": "go_memory_bytes",
 	"nexus_goroutines": "goroutines", "nexus_open_fds": "fds", "nexus_max_fds": "max_fds",
 	"nexus_ingress_connections": "connections", "nexus_dispatch_streams": "streams",
+	"nexus_data_disk_bytes": "disk_bytes", "nexus_data_disk_used_bytes": "disk_used_bytes",
 	"nexus_block_read_failures_total": "block_read_failures",
 	"nexus_block_age_seconds":         "block_age_s", "nexus_event_lag_blocks": "event_lag_blocks",
 }

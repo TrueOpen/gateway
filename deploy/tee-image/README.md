@@ -229,7 +229,7 @@ accepts traffic.
 
 Once a minute the port shows the health of the machine: `heartbeat` (available memory, `mem_cached_kb`, `mem_shmem_kb`,
 anonymous memory `mem_anon_kb`, load) and `metrics`, the numbers nexus serves on `127.0.0.1:9464` inside the VM: memory, goroutines,
-file descriptors, connection counts, and the 50th, 95th and 99th percentile and the maximum over the last ten minutes of
+file descriptors, connection counts, the size and the used bytes of the file system of the data directory, and the 50th, 95th and 99th percentile and the maximum over the last ten minutes of
 the age of the newest block and of the blocks not handled yet. That port cannot be reached from outside, and only numbers
 with a name on teeinit's own list are printed.
 

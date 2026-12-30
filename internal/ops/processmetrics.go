@@ -40,12 +40,14 @@ type ProcessMetricsConfig struct {
 	Connections func() int64
 	// Streams counts the bound dispatch streams.
 	Streams func() int
-	Now     func() time.Time
-	Log     *slog.Logger
+	// DataDisk returns the size and the used bytes of the file system of the data directory.
+	DataDisk func() (total, used uint64, err error)
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 // ProcessMetrics serves the health of this process as numbers in the Prometheus text format: memory,
-// goroutines, file descriptors, connection counts and how far it is behind the chain. It carries no
+// goroutines, file descriptors, connection counts, the data disk and how far it is behind the chain. It carries no
 // labels other than the quantile and no identifiers, addresses, configuration or error texts.
 //
 // It samples on its own goroutine and is never in the way of an order: a source that fails leaves
@@ -208,6 +210,12 @@ func (p *ProcessMetrics) render() []byte {
 	}
 	if p.cfg.Streams != nil {
 		put("nexus_dispatch_streams", "gauge", float64(p.cfg.Streams()))
+	}
+	if p.cfg.DataDisk != nil {
+		if total, used, err := p.cfg.DataDisk(); err == nil {
+			put("nexus_data_disk_bytes", "gauge", float64(total))
+			put("nexus_data_disk_used_bytes", "gauge", float64(used))
+		}
 	}
 
 	p.mu.Lock()

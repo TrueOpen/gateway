@@ -19,7 +19,7 @@ import (
 // Everything the endpoint may say. A new metric must be added here on purpose: the numbers leave
 // the machine, so nothing that identifies an order, a user or a node may be among them.
 var allowedMetrics = []string{
-	"nexus_block_age_seconds", "nexus_block_read_failures_total", "nexus_dispatch_streams", "nexus_event_lag_blocks",
+	"nexus_block_age_seconds", "nexus_block_read_failures_total", "nexus_data_disk_bytes", "nexus_data_disk_used_bytes", "nexus_dispatch_streams", "nexus_event_lag_blocks",
 	"nexus_go_heap_objects_bytes", "nexus_go_memory_bytes", "nexus_goroutines", "nexus_ingress_connections",
 	"nexus_max_fds", "nexus_open_fds", "nexus_resident_memory_bytes", "nexus_start_time_seconds",
 }
@@ -33,6 +33,7 @@ func fullProcessMetrics(now func() time.Time) *ProcessMetrics {
 		EventLag:    func() (uint64, bool) { return 1, true },
 		Connections: func() int64 { return 7 },
 		Streams:     func() int { return 3 },
+		DataDisk:    func() (uint64, uint64, error) { return 100, 42, nil },
 	})
 }
 
@@ -62,7 +63,7 @@ func TestProcessMetricsServesOnlyTheAllowedNumbers(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Fatalf("got  %v\nwant %v", names, want)
 	}
-	for _, line := range []string{"nexus_ingress_connections 7\n", "nexus_dispatch_streams 3\n"} {
+	for _, line := range []string{"nexus_ingress_connections 7\n", "nexus_dispatch_streams 3\n", "nexus_data_disk_bytes 100\n", "nexus_data_disk_used_bytes 42\n"} {
 		if !strings.Contains(string(p.render()), line) {
 			t.Errorf("missing %q", line)
 		}
@@ -101,10 +102,11 @@ func TestProcessMetricsLeavesOutWhatItDoesNotKnow(t *testing.T) {
 	p := NewProcessMetrics(ProcessMetricsConfig{
 		BlockTime: func(context.Context) (time.Time, error) { return time.Time{}, errors.New("not yet") },
 		EventLag:  func() (uint64, bool) { return 0, false },
+		DataDisk:  func() (uint64, uint64, error) { return 0, 0, errors.New("no file system") },
 	})
 	p.sample(context.Background())
 	out := string(p.render())
-	for _, name := range []string{"nexus_block_age_seconds", "nexus_event_lag_blocks", "nexus_ingress_connections", "nexus_dispatch_streams"} {
+	for _, name := range []string{"nexus_block_age_seconds", "nexus_event_lag_blocks", "nexus_ingress_connections", "nexus_dispatch_streams", "nexus_data_disk"} {
 		if strings.Contains(out, name) {
 			t.Errorf("%s is served without a value:\n%s", name, out)
 		}
