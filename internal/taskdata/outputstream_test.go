@@ -398,8 +398,8 @@ func TestOutputStreamFramesArePerSeq(t *testing.T) {
 	}
 }
 
-// Opening a stream goes through the same capacity reservation and disk watermark checks as whole-object upload: concurrent streams must not write past the watermark.
-func TestOutputStreamOpenHonoursCapacityAndWatermark(t *testing.T) {
+// What open streams may still write counts against new orders, and no stream opens on a full disk.
+func TestOutputStreamsHoldBackNewOrders(t *testing.T) {
 	cfg := streamStoreConfig()
 	cfg.SpoolReservationBytes = cfg.MaxBlobBytes + 8 // enough for the worst case of only one stream
 	store, _, _ := newTestStore(t, cfg)
@@ -407,16 +407,21 @@ func TestOutputStreamOpenHonoursCapacityAndWatermark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.OpenOutputStream(context.Background(), streamKey(testOtherTaskID), "worker-1", testStreamConfig()); !errors.Is(err, ErrCapacity) {
-		t.Fatalf("second concurrent stream error = %v", err)
-	}
-	// Closing the first stream releases its reservation.
-	first.Close()
 	second, _, err := store.OpenOutputStream(context.Background(), streamKey(testOtherTaskID), "worker-1", testStreamConfig())
 	if err != nil {
-		t.Fatalf("stream after release: %v", err)
+		t.Fatalf("stream of a second accepted order: %v", err)
 	}
+	if _, err := store.BeginNewOrder(context.Background(), testHeader([]byte("abcdefgh"))); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("new order while the reservation is used up: %v", err)
+	}
+	// Closing the streams releases their reservations.
+	first.Close()
 	second.Close()
+	upload, err := store.BeginNewOrder(context.Background(), testHeader([]byte("abcdefgh")))
+	if err != nil {
+		t.Fatalf("new order after release: %v", err)
+	}
+	_ = upload.Abort()
 
 	full, _, _ := newTestStore(t, streamStoreConfig(), WithDiskUsage(func(string) (uint64, uint64, error) {
 		return 1 << 20, 1 << 20, nil // disk full

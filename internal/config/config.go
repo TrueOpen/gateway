@@ -332,6 +332,8 @@ type TaskDataConfig struct {
 	MaxRangeBytes              uint64 `yaml:"max_range_bytes"`
 	MaxBlobBytes               uint64 `yaml:"max_blob_bytes"`
 	SpoolReservationBytes      uint64 `yaml:"spool_reservation_bytes"`
+	// DiskAcceptWatermarkPercent and SpoolReservationBytes hold back new orders. Data of orders
+	// already accepted is taken up to a higher disk limit (taskdata.Config.acceptedWatermark).
 	DiskAcceptWatermarkPercent uint32 `yaml:"disk_accept_watermark_percent"`
 	// RequestTTLBlocks is how many Task Chain blocks ahead an OpenTask request may expire; the
 	// default 120 is about 60 s at 0.5 s blocks.

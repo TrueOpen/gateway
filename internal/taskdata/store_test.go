@@ -357,6 +357,7 @@ func writeChunks(t *testing.T, upload *Upload, body []byte) {
 	}
 }
 
+// The reservation holds back new orders only.
 func TestStoreReservesCapacityBeforeAcceptingBytes(t *testing.T) {
 	cfg := testStoreConfig()
 	cfg.MaxBlobBytes = 8
@@ -371,16 +372,43 @@ func TestStoreReservesCapacityBeforeAcceptingBytes(t *testing.T) {
 	defer first.Abort()
 	secondHeader := testHeader([]byte("12345"))
 	secondHeader.Key.TaskID = testOtherTaskID
-	if _, err := store.Begin(context.Background(), secondHeader); !errors.Is(err, ErrCapacity) {
+	if _, err := store.BeginNewOrder(context.Background(), secondHeader); !errors.Is(err, ErrCapacity) {
 		t.Fatalf("reservation error = %v", err)
 	}
+	second, err := store.Begin(context.Background(), secondHeader)
+	if err != nil {
+		t.Fatalf("upload of an accepted order: %v", err)
+	}
+	_ = second.Abort()
 }
 
-func TestStoreRejectsProjectedDiskWatermark(t *testing.T) {
+// Above the configured limit a new order is refused, while the data of an accepted one is still
+// taken, up to acceptedWatermark.
+func TestDiskLimitRefusesNewOrdersFirst(t *testing.T) {
+	used := uint64(0)
 	store, _, _ := newTestStore(t, testStoreConfig(), WithDiskUsage(func(string) (uint64, uint64, error) {
-		return 100, 80, nil
+		return 1000, used, nil
 	}))
-	if _, err := store.Begin(context.Background(), testHeader([]byte("abcdefgh"))); !errors.Is(err, ErrCapacity) {
-		t.Fatalf("watermark error = %v", err)
+	header := testHeader([]byte("abcdefgh"))
+	limit := uint64(store.cfg.DiskAcceptWatermarkPercent) * 10
+	ceiling := uint64(store.cfg.acceptedWatermark()) * 10
+	for _, c := range []struct {
+		used               uint64
+		newOrder, accepted bool
+	}{{limit - 8, true, true}, {limit - 7, false, true}, {ceiling - 8, false, true}, {ceiling - 7, false, false}} {
+		used = c.used
+		for name, begin := range map[string]func(context.Context, UploadHeader) (*Upload, error){"new order": store.BeginNewOrder, "accepted order": store.Begin} {
+			want := c.newOrder
+			if name == "accepted order" {
+				want = c.accepted
+			}
+			upload, err := begin(context.Background(), header)
+			if want != (err == nil) || (err != nil && !errors.Is(err, ErrCapacity)) {
+				t.Fatalf("%s at %d of 1000 used: %v, taken should be %v", name, used, err, want)
+			}
+			if err == nil {
+				_ = upload.Abort()
+			}
+		}
 	}
 }
