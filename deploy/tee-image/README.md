@@ -173,12 +173,13 @@ The chain nodes, with their addresses and TLS keys, are part of the measured ima
 changes which of them comes first. Give the gateways of one network different first nodes, so that one slow node does not make all
 of them switch at once:
 
-    gcloud compute instances add-metadata <vm> '--metadata=^;^trueopen-chain-nodes=backup-1,backup-2,primary,backup-3'
+    gcloud compute instances add-metadata <vm> '--metadata=^;^trueopen-chain-nodes=backup-1,backup-3,primary,backup-2'
 
 - It must name every node of the image exactly once. Without the attribute, or with any other value, the order of the image stays
   and the gateway starts normally.
 - It is read at start. A later change needs a restart, and a restart loses the audit keys in memory: wait until the gateway has
   no open audit material.
+- Put the steadiest nodes first, and measure before choosing.
 - The serial port shows `chain nodes, first choice first: ...`, and a line of its own for a refused value, without the value.
 - It is not measured, so an attestation does not show the order. All nodes it can name are.
 
