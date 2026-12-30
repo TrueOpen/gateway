@@ -26,7 +26,7 @@ var ErrNoCapacity = errors.New("NEXUS_INGRESS_NO_CAPACITY")
 // EpochExhaustedError is the NO_CAPACITY answer to a retry of a failed order sequence that cannot
 // dispatch before the next epoch: within one epoch and binding generation a retry continues the
 // earlier attempts' cursor and skip count, and they already passed the order's last member or
-// max_skips. RetryHeight, when known (non-zero), is the first height of the next epoch: a retry
+// max_skips, or the order draws from another pool than they did (another model's). RetryHeight, when known (non-zero), is the first height of the next epoch: a retry
 // re-signed with an earliest_submit_height at or above it is drawn afresh. OpenTask answers it
 // as the OpenTaskResponse detail's dispatch_available_height, and the message ends with
 // "dispatchable_height=<n>" as well.

@@ -108,6 +108,12 @@ func (d *Drawer) CachedPool(ep Epoch, profile Profile) (*Pool, bool) {
 	return d.pools.Cached(ep, profile)
 }
 
+// Pool returns the dispatch pool of profile at ep as Draw uses it, reading it from the chain when no
+// draw has yet (PoolCache.Pool).
+func (d *Drawer) Pool(ctx context.Context, ep Epoch, profile Profile) (*Pool, error) {
+	return d.pools.Pool(ctx, ep, profile)
+}
+
 // epochsAhead is an EpochSource that can resolve an epoch without keeping a failure for the orders
 // that come after it (ChainEpochs).
 type epochsAhead interface {
