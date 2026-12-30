@@ -276,8 +276,10 @@ func TestSpeechMillisecondsVerifiedWhenTheAudioCheckMatches(t *testing.T) {
 	h.start()
 	tts := taskIDOf("tts-ok")
 	h.chain.tasks[tts] = TaskFacts{TaskType: sharedv1.TaskType_TASK_TYPE_SPEECH_GENERATION}
-	h.out.set(tts, billingcheck.TaskBillingOutcome{BillingStatus: dispatch.BillingCheckStatusVerified, AttestedBillingUnits: 3_250, Final: true})
+	h.out.set(tts, billingcheck.TaskBillingOutcome{BillingStatus: dispatch.BillingCheckStatusVerified, UnitKind: dispatch.BillingUnitAudioDurationUnits,
+		CanonicalContentSHA256: [32]byte{0x42}, AttestedBillingUnits: 3_250, Final: true})
 	r := testReceipt(tts, 3_250, 10_000)
+	r.OutputHash = append([]byte{0x42}, make([]byte, 31)...)
 	r.RequiredEvidenceCommitments = []*taskv1.EvidenceCommitmentV1{{EvidenceKind: sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_ANCHOR_OPENING}}
 	if err := h.svc.EnqueueReceipt(coordinator.V1ReceiptItem{SessionID: "s", TaskID: tts, Receipt: r, Worker: "w", Primary: true,
 		TaskType: sharedv1.TaskType_TASK_TYPE_SPEECH_GENERATION}); err != nil {
@@ -286,6 +288,48 @@ func TestSpeechMillisecondsVerifiedWhenTheAudioCheckMatches(t *testing.T) {
 	h.eventually("on chain", true, func() bool { _, ok := h.chainTask(tts); return ok })
 	if ct, _ := h.chainTask(tts); ct.status != verified || ct.fields.Units != 3_250 {
 		t.Fatalf("tts ms: %+v", ct)
+	}
+}
+
+// The length of an audio file counts only for a speech order, and only when that file is the output
+// the receipt commits to: a Worker can deliver any audio inline before its receipt is sent.
+func TestAnAudioCheckCountsOnlyForTheOutputOfASpeechReceipt(t *testing.T) {
+	hash, other := [32]byte{0x42}, [32]byte{0x43}
+	anchor := sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_ANCHOR_OPENING
+	value := sharedv1.EvidenceKind_EVIDENCE_KIND_WORKER_VALUE_OPENING
+	for name, tc := range map[string]struct {
+		taskType sharedv1.TaskType
+		evidence sharedv1.EvidenceKind
+		checked  [32]byte
+		want     taskv1.BillingCheckStatusV1
+	}{
+		"speech, its output":    {sharedv1.TaskType_TASK_TYPE_SPEECH_GENERATION, anchor, hash, verified},
+		"speech, another file":  {sharedv1.TaskType_TASK_TYPE_SPEECH_GENERATION, anchor, other, pending},
+		"text, another file":    {sharedv1.TaskType_TASK_TYPE_TEXT_GENERATION, value, other, pending},
+		"text, its output hash": {sharedv1.TaskType_TASK_TYPE_TEXT_GENERATION, value, hash, pending},
+		"task type not known":   {sharedv1.TaskType_TASK_TYPE_UNSPECIFIED, value, hash, pending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.out.enabled = true
+			h.start()
+			id := taskIDOf("audio-" + name)
+			h.chain.tasks[id] = TaskFacts{TaskType: tc.taskType}
+			h.out.set(id, billingcheck.TaskBillingOutcome{BillingStatus: dispatch.BillingCheckStatusVerified,
+				UnitKind: dispatch.BillingUnitAudioDurationUnits, CanonicalContentSHA256: tc.checked, AttestedBillingUnits: 60_000, Final: true})
+			r := testReceipt(id, 60_000, 10_000)
+			r.OutputHash = hash[:]
+			r.RequiredEvidenceCommitments = []*taskv1.EvidenceCommitmentV1{{EvidenceKind: tc.evidence}}
+			if err := h.svc.EnqueueReceipt(coordinator.V1ReceiptItem{SessionID: "s", TaskID: id, Receipt: r, Worker: "w", Primary: true,
+				TaskType: tc.taskType}); err != nil {
+				t.Fatal(err)
+			}
+			h.eventually("receipt on chain", true, func() bool { _, ok := h.chainTask(id); return ok })
+			ct, _ := h.chainTask(id)
+			if ct.status != tc.want || ct.fields.Units != 60_000 || (tc.want == pending && ct.fields.Class != uncovered) {
+				t.Fatalf("fields: %+v, want status %v", ct, tc.want)
+			}
+		})
 	}
 }
 

@@ -48,6 +48,11 @@ func TestMeasuredImageConfigurationsStartOnAV1Chain(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+		t.Run(name+" with the billing check off", func(t *testing.T) {
+			if err := startMeasuredConfiguration(t, path, func(c *config.Config) { c.BillingCheck.Enabled = false }); err != nil {
+				t.Fatal(err)
+			}
+		})
 		// Each of these is needed: without it the start is refused. This also proves that the
 		// V1 requirements are in force in this test.
 		for what, drop := range map[string]func(*config.Config){
@@ -79,13 +84,17 @@ func TestMeasuredImageCheckSenderSettings(t *testing.T) {
 	}
 	const account = "trueopen1sspzmuggm5j5afemjd8eexym30wt7vhknxnxdm"
 	file := filepath.Join(t.TempDir(), "nexus.yaml")
-	rendered := strings.NewReplacer("@CHECK_ACCOUNT@", account, "@CHECK_SENDER@", strings.TrimSpace(string(section))).Replace(string(tmpl))
+	rendered := strings.NewReplacer("@CHECK_ACCOUNT@", account, "@CHECK_SENDER@", strings.TrimSpace(string(section)),
+		"@BILLING_CHECK@", "false").Replace(string(tmpl))
 	if err := os.WriteFile(file, []byte(rendered), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadFile(file)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.BillingCheck.Enabled {
+		t.Fatal("the billing check is on")
 	}
 	c := cfg.CheckSender
 	if err := cfg.ValidateCheckSender(); err != nil || !c.Enabled || cfg.Dispatch.AdmissionCheckAccount != account {
@@ -123,7 +132,7 @@ func newMeasuredApplication(t *testing.T, path string, change func(*config.Confi
 	}
 	rendered := strings.NewReplacer("@BUILDER_ADDRESS@", operator.Address(), "@PUBLIC_ENDPOINT@", "https://builder.example:8080",
 		"@AUDIT_ENDPOINT@", "https://s3.example.org", "@AUDIT_REGION@", "eu-central-1", "@AUDIT_BUCKET@", "audit-1",
-		"@CHECK_ACCOUNT@", "", "@CHECK_SENDER@", `{"enabled":false}`).Replace(string(tmpl))
+		"@CHECK_ACCOUNT@", "", "@CHECK_SENDER@", `{"enabled":false}`, "@BILLING_CHECK@", "true").Replace(string(tmpl))
 	file := filepath.Join(root, "nexus.yaml")
 	if err := os.WriteFile(file, []byte(rendered), 0o600); err != nil {
 		t.Fatal(err)
@@ -133,7 +142,10 @@ func newMeasuredApplication(t *testing.T, path string, change func(*config.Confi
 		t.Fatal(err)
 	}
 
-	// As the image runs it, before anything is replaced.
+	// As the image runs it, before anything is replaced. The billing check is on here.
+	if !cfg.BillingCheck.Enabled || cfg.BillingCheck.SpecDir != "" {
+		t.Fatalf("%+v", cfg.BillingCheck)
+	}
 	if err := cfg.ValidateTEE(); err != nil {
 		t.Fatal(err)
 	}
