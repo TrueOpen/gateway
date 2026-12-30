@@ -75,7 +75,7 @@ Alert on `tee_watch_round_errors`, on the age of `tee_watch_last_round_timestamp
 
 ## What the operator controls
 
-Six instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
+Seven instance attributes. They are untrusted and not measured: teeinit checks their form and ignores everything else on the
 instance (ssh keys, startup scripts, serial port input).
 
 | attribute | form | a wrong or hostile value can | it cannot |
@@ -85,6 +85,7 @@ instance (ssh keys, startup scripts, serial port input).
 | `trueopen-audit-storage` | JSON, below | lose, delay or withhold audit material, and show who uploads and downloads how much and when | reveal content, or make the chain judge a Worker's material as bad |
 | `trueopen-check-sender` | JSON, [below](#check-orders-test-networks-only), optional | spend what the session holds; send one user's orders to Workers that wait for their check | reach the paying account's key, or stop other orders |
 | `trueopen-billing-check` | `on` or `off`, [below](#billing-check), optional | turn the gateway's own check of speech length off, so that every speech order is audited, or on | change the result of a check |
+| `trueopen-chain-nodes` | the names of all chain nodes of the image, [below](#order-of-the-chain-nodes), optional | choose which of them the gateway uses first | add a node, or change an address or a key |
 | `trueopen-intake` | `open` or `closed` | make the gateway take no orders | change what the gateway does with an order |
 
     {"endpoint": "https://name[:port]", "region": "...", "bucket": "...",
@@ -166,7 +167,24 @@ With `trueopen-check-sender` this gateway sends the check orders of the chain's 
 - Without the attribute, or with any other value, the check is off and the gateway starts normally. The serial port shows
   `billing check: on` or `billing check: off`, and a line of its own for a refused value, without the value.
 
-Apart from the intake switch, the check orders and the billing check the values never reach dispatch, signatures, keys or the chain connection, which come from the measured configuration.
+### Order of the chain nodes
+
+The chain nodes, with their addresses and TLS keys, are part of the measured image (`network.json`). `trueopen-chain-nodes` only
+changes which of them comes first. Give the gateways of one network different first nodes, so that one slow node does not make all
+of them switch at once:
+
+    gcloud compute instances add-metadata <vm> '--metadata=^;^trueopen-chain-nodes=backup-1,backup-3,primary,backup-2'
+
+- It must name every node of the image exactly once. Without the attribute, or with any other value, the order of the image stays
+  and the gateway starts normally.
+- It is read at start. A later change needs a restart, and a restart loses the audit keys in memory: wait until the gateway has
+  no open audit material.
+- Put the steadiest nodes first, and measure before choosing.
+- The serial port shows `chain nodes, first choice first: ...`, and a line of its own for a refused value, without the value.
+- It is not measured, so an attestation does not show the order. All nodes it can name are.
+
+Apart from the intake switch, the check orders and the billing check the values never reach dispatch, signatures or keys. The chain
+connection comes from the measured configuration, except for the order of its nodes.
 
 Audit material records and keys are in memory: after a restart the gateway cannot serve material it had locked before.
 
