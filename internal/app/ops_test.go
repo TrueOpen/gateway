@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/TrueOpen/nexus/internal/attempt"
+	"github.com/TrueOpen/nexus/internal/chaincli"
 	"github.com/TrueOpen/nexus/internal/config"
 	"github.com/TrueOpen/nexus/internal/coordinator"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
@@ -25,7 +29,11 @@ import (
 // newWiredOrderPath builds the order path over the wiring fixture.
 func newWiredOrderPath(t *testing.T, f *wiringFixture, metrics *opsmetrics.Registry) *orderDispatch {
 	t.Helper()
-	chain := &orderChain{wiringChain: f.chain}
+	return newWiredOrderPathOn(t, f, &orderChain{wiringChain: f.chain}, metrics)
+}
+
+func newWiredOrderPathOn(t *testing.T, f *wiringFixture, chain *orderChain, metrics *opsmetrics.Registry) *orderDispatch {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	attempts, err := attempt.New(f.store, servicekey.Static(f.builder, 1), log)
 	if err != nil {
@@ -97,6 +105,49 @@ func TestOperatorDrainReachesTheOrderPath(t *testing.T) {
 	monitor.Tick(context.Background())
 	if od.Drain.Draining() {
 		t.Fatal("drain end request did not reach the order path")
+	}
+}
+
+// A Builder that can no longer send its records takes no new order: what the chain says reaches the
+// dispatcher and readiness through the running monitor, and it is asked about this Builder's
+// allowance and its signer's balance.
+func TestNoFeeCoverStopsNewOrders(t *testing.T) {
+	f := newWiringFixture(t)
+	metrics := opsmetrics.New()
+	var gateway, payer atomic.Value
+	od := newWiredOrderPathOn(t, f, &orderChain{wiringChain: f.chain, feeCover: func(g, p string) chaincli.FeeCover {
+		gateway.Store(g)
+		payer.Store(p)
+		return chaincli.FeeCover{Enforced: true, AvailableGas: 1, MaxTxGas: 30_000_000, TxFee: big.NewInt(150_000), Balance: big.NewInt(1)}
+	}}, metrics)
+	if od.Drain.Draining() {
+		t.Fatal("new orders are refused before the chain was asked")
+	}
+	monitor := newOpsMonitor(opsDeps{
+		DataDir: t.TempDir(), BuilderAddress: f.builder.Address(), AddressPrefix: wiringPrefix, Dispatch: config.Load().Dispatch,
+		Store: f.store, Height: func(context.Context) (uint64, error) { return 150, nil }, Keys: f.chain,
+		Streams: f.d.Streams, Metrics: metrics, Direct: f.d, Orders: od, Log: slog.New(slog.DiscardHandler),
+	})
+	if err := monitor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = monitor.Stop(context.Background()) }()
+	for end := time.Now().Add(5 * time.Second); !od.FeeCover.Closed(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the monitor never asked the chain")
+		}
+	}
+	if err := od.Dispatcher.Probe(context.Background(), types.Order{}); !errors.Is(err, dispatchdraw.ErrNoCapacity) || !errors.Is(err, dispatcher.ErrDraining) {
+		t.Fatalf("Probe without fee cover = %v", err)
+	}
+	if od.Intake.Closed() {
+		t.Fatal("the operator's switch is closed")
+	}
+	if r := monitor.Tick(context.Background()).Readiness; r.Ready || r.Errors["fee_cover"] == "" {
+		t.Fatalf("readiness without fee cover = %+v", r)
+	}
+	if gateway.Load() != f.builder.Address() || payer.Load() != f.ring.Address() {
+		t.Fatalf("asked about gateway %v, payer %v", gateway.Load(), payer.Load())
 	}
 }
 
