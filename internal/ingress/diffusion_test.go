@@ -328,7 +328,7 @@ func TestDiffusionCheckerPreDispatchValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("text the engines do not take is refused before dispatch", func(t *testing.T) {
+	t.Run("order text limits", func(t *testing.T) {
 		image := makeDiffusionOrder(modelID, sharedv1.TaskType_TASK_TYPE_IMAGE_GENERATION, 20)
 		video := makeDiffusionOrder(videoModelID, sharedv1.TaskType_TASK_TYPE_VIDEO_GENERATION, 480)
 		input := func(prompt string) []byte {

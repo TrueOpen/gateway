@@ -268,3 +268,31 @@ func TestDiffusionCheckerTimeoutCoversLoraDownload(t *testing.T) {
 		t.Fatalf("without a rate: %s", got)
 	}
 }
+
+// An entry with an order_input block holds its orders to the same text limits.
+func TestReferenceOrderTextLimits(t *testing.T) {
+	video := sharedv1.TaskType_TASK_TYPE_VIDEO_GENERATION
+	checker, modelID, _ := newTestDiffusionCheckerEntry(t, map[string]any{
+		"kind": "video", "calls_per_step": 1,
+		"order_input": map[string]any{
+			"form": "imgvid-ref-v1", "guidance_milli_min": 1001, "guidance_milli_max": 20000, "negative_prompt": "any",
+			"reference": map[string]any{"format": "png-rgb8", "width": 64, "height": 64, "max_bytes": 2000},
+		},
+		"specs": []any{
+			map[string]any{"width": 64, "height": 64, "frames": 17, "steps": 4, "references": 0, "batch_cap": 1, "work_units": 10},
+		},
+	}, []sharedv1.TaskType{video}, chaincli.AnchorPanelParams{}, []chaincli.TimeoutBucketEntry{{MaxWorkUnits: 1000, TimeoutBlocks: 100}})
+	check := func(prompt string) error {
+		input := fmt.Sprintf(`{"prompt":%q,"negative_prompt":"","seed":"42","guidance_milli":5000,"reference_images":[]}`, prompt)
+		return checker.CheckOrderInput(context.Background(), makeDiffusionOrder(modelID, video, 10), []byte(input))
+	}
+	if err := check("a knight"); err != nil {
+		t.Fatalf("order refused: %v", err)
+	}
+	for prompt, code := range map[string]string{" ": "prompt_empty", "a (knight:100)": diffusion.InputPromptUnsupported} {
+		var ie *diffusion.InputError
+		if err := check(prompt); !errors.As(err, &ie) || ie.Code != code {
+			t.Errorf("%q: %v, want %s", prompt, err, code)
+		}
+	}
+}
