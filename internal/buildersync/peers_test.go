@@ -13,8 +13,11 @@ import (
 	"errors"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,6 +127,88 @@ func TestPeerClientIsResolvedAgainAfterTheTTL(t *testing.T) {
 	}
 	if _, err := p.client(context.Background(), "builder-unknown"); !errors.Is(err, errNoPeer) {
 		t.Fatalf("unknown member: %v", err)
+	}
+}
+
+// Resolving a member again, after the TTL or after a failed call, leaves no connection of the
+// earlier clients open.
+func TestReplacedPeerClientsCloseTheirConnections(t *testing.T) {
+	var mu sync.Mutex
+	open, opened, fail := map[net.Conn]bool{}, 0, false
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/proto")
+	}))
+	srv.EnableHTTP2 = true
+	srv.Config.ConnState = func(c net.Conn, state http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch state {
+		case http.StateNew:
+			open[c] = true
+			opened++
+		case http.StateClosed, http.StateHijacked:
+			delete(open, c)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	pin := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	now := time.UnixMilli(1_800_000_000_000)
+	p := NewChainPeers(descriptorsWith(grpcEndpoint(srv.URL, hex.EncodeToString(pin[:]))))
+	p.now = func() time.Time { return now }
+	const rounds = 5
+	for range rounds {
+		if _, err := p.Sync(context.Background(), peerOperator, &nexusv1.SyncRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(endpointTTL)
+	}
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	for range rounds {
+		if _, err := p.Sync(context.Background(), peerOperator, &nexusv1.SyncRequest{}); err == nil {
+			t.Fatal("a failing member's sync succeeded")
+		}
+	}
+
+	left := -1
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		left = len(open)
+		mu.Unlock()
+		if left == 0 {
+			break
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if opened != 2*rounds {
+		t.Fatalf("%d connections were opened, want one per client: %d", opened, 2*rounds)
+	}
+	if left != 0 {
+		t.Fatalf("%d of %d connections are still open", left, opened)
+	}
+}
+
+// Connections a replaced client could not close, because a call was still running, end on their own.
+func TestPeerConnectionsHaveAnIdleTimeout(t *testing.T) {
+	for _, uri := range []string{"http://m:9090", "https://m:443"} {
+		client, _, err := peerHTTPClient(grpcEndpoint(uri, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := client.Transport.(*http.Transport).IdleConnTimeout; got != peerIdleTimeout {
+			t.Fatalf("%s: idle timeout %v", uri, got)
+		}
 	}
 }
 
