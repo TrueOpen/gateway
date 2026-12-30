@@ -240,24 +240,6 @@ func (st *OutputStream) pendingBytes() uint64 {
 	return limit - st.record.TotalBytes
 }
 
-// admitStreamLocked performs the same capacity reservation and disk watermark checks as a
-// whole-object upload, based on "this stream may still write pending bytes in the worst case"
-// (streams reuse the existing Task data storage rules).
-func (s *Store) admitStreamLocked(pending uint64) error {
-	committed := s.reserved + s.streamPendingLocked()
-	if committed > s.cfg.SpoolReservationBytes || pending > s.cfg.SpoolReservationBytes-committed {
-		return fmt.Errorf("%w: spool reservation exhausted", ErrCapacity)
-	}
-	total, used, err := s.diskUsage(s.root)
-	if err != nil {
-		return fmt.Errorf("%w: inspect filesystem: %v", ErrStorage, err)
-	}
-	if exceedsWatermark(total, used, s.remainingReservedLocked()+s.streamPendingLocked(), pending, s.cfg.DiskAcceptWatermarkPercent) {
-		return fmt.Errorf("%w: disk acceptance watermark", ErrCapacity)
-	}
-	return nil
-}
-
 // OpenOutputStream opens (or takes over) the write stream of key and returns the current progress.
 //
 // If a complete OUTPUT object already exists or the stream is already sealed: it returns the
@@ -340,7 +322,7 @@ func (s *Store) openOutputStream(_ context.Context, key ObjectKey, uploader stri
 			pending = limit - record.TotalBytes
 		}
 	}
-	if err := s.admitStreamLocked(pending); err != nil {
+	if err := s.admitLocked(pending, false); err != nil {
 		return nil, OutputStreamProgress{}, err
 	}
 

@@ -102,7 +102,7 @@ func (s *Service) BeginInput(ctx context.Context, header UploadHeader) (*Upload,
 	if header.Key.Kind != ObjectKindInput || header.Receipt != nil {
 		return nil, ErrMalformed
 	}
-	return s.store.Begin(ctx, header)
+	return s.store.BeginNewOrder(ctx, header)
 }
 
 // PrepareInput stores the OpenTask input as PREPARED. Its metadata write does not wait for the

@@ -235,7 +235,19 @@ func NewStore(log *slog.Logger, root string, backend kv.Store, cfg Config, optio
 	return store, nil
 }
 
-func (s *Store) Begin(_ context.Context, header UploadHeader) (*Upload, error) {
+// Begin starts an upload that belongs to an order already accepted here or by another member of
+// its group. It is refused for lack of room only above acceptedWatermark.
+func (s *Store) Begin(ctx context.Context, header UploadHeader) (*Upload, error) {
+	return s.begin(ctx, header, false)
+}
+
+// BeginNewOrder starts the INPUT upload of an order that is not accepted yet. The configured limits
+// refuse it first, so that the orders already accepted can still finish.
+func (s *Store) BeginNewOrder(ctx context.Context, header UploadHeader) (*Upload, error) {
+	return s.begin(ctx, header, true)
+}
+
+func (s *Store) begin(_ context.Context, header UploadHeader, newOrder bool) (*Upload, error) {
 	key, err := validateUploadHeader(header, s.cfg)
 	if err != nil {
 		return nil, err
@@ -264,16 +276,8 @@ func (s *Store) Begin(_ context.Context, header UploadHeader) (*Upload, error) {
 		}
 		idempotent = true
 	}
-	if s.reserved > s.cfg.SpoolReservationBytes || header.SizeBytes > s.cfg.SpoolReservationBytes-s.reserved {
-		return nil, fmt.Errorf("%w: spool reservation exhausted", ErrCapacity)
-	}
-	total, used, err := s.diskUsage(s.root)
-	if err != nil {
-		return nil, fmt.Errorf("%w: inspect filesystem: %v", ErrStorage, err)
-	}
-	remaining := s.remainingReservedLocked()
-	if exceedsWatermark(total, used, remaining, header.SizeBytes, s.cfg.DiskAcceptWatermarkPercent) {
-		return nil, fmt.Errorf("%w: disk acceptance watermark", ErrCapacity)
+	if err := s.admitLocked(header.SizeBytes, newOrder); err != nil {
+		return nil, err
 	}
 	id, err := randomID()
 	if err != nil {
@@ -1253,6 +1257,34 @@ func randomID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(raw), nil
+}
+
+// acceptedWatermark is the disk limit for data of accepted orders: a third of the way from full to
+// the limit for new orders (95 percent for the default 85). Refusing such data would end an order
+// the gateway has taken, and the chain would count the missing result against its Worker.
+func (c Config) acceptedWatermark() uint32 {
+	return c.DiskAcceptWatermarkPercent + (100-c.DiskAcceptWatermarkPercent)*2/3
+}
+
+// admitLocked checks that declared more bytes fit beside what open uploads and streams may still
+// write. The spool reservation and the configured watermark hold back new orders only.
+func (s *Store) admitLocked(declared uint64, newOrder bool) error {
+	watermark := s.cfg.acceptedWatermark()
+	if newOrder {
+		watermark = s.cfg.DiskAcceptWatermarkPercent
+		committed := s.reserved + s.streamPendingLocked()
+		if committed > s.cfg.SpoolReservationBytes || declared > s.cfg.SpoolReservationBytes-committed {
+			return fmt.Errorf("%w: spool reservation exhausted", ErrCapacity)
+		}
+	}
+	total, used, err := s.diskUsage(s.root)
+	if err != nil {
+		return fmt.Errorf("%w: inspect filesystem: %v", ErrStorage, err)
+	}
+	if exceedsWatermark(total, used, s.remainingReservedLocked()+s.streamPendingLocked(), declared, watermark) {
+		return fmt.Errorf("%w: disk acceptance watermark", ErrCapacity)
+	}
+	return nil
 }
 
 func exceedsWatermark(total, used, reserved, declared uint64, watermark uint32) bool {
