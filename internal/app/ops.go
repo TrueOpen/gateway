@@ -58,7 +58,7 @@ func newOpsMonitor(deps opsDeps) *ops.Monitor {
 		checks = append(checks,
 			ops.Check{Name: "builder_key", Run: deps.Orders.Gate.CheckBuilderKey},
 			ops.Check{Name: "direct_dispatch", Run: deps.Direct.Ready})
-		cfg.Drain, cfg.Intake = deps.Orders.Drain, deps.Orders.Intake
+		cfg.Drain, cfg.Intake, cfg.FeeCover = deps.Orders.Drain, deps.Orders.Intake, deps.Orders.FeeCover
 		cfg.Public = func(now time.Time) ops.PublicStats {
 			return ops.BuildPublicStats(ops.PublicSources{
 				Builder: deps.BuilderAddress, Dispatch: deps.Dispatch, Metrics: deps.Metrics, Handraises: deps.Direct.Registry,

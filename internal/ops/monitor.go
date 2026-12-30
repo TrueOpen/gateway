@@ -69,7 +69,9 @@ type Config struct {
 	Drain *drain.Controller
 	// Intake is the switch for new orders; nil without one.
 	Intake *Intake
-	Checks []Check
+	// FeeCover stops new orders while their records could not be sent; nil without a chain that says so.
+	FeeCover *FeeCover
+	Checks   []Check
 	// Diagnostics gathers the diagnostics; nil gathers none.
 	Diagnostics func(ctx context.Context) any
 	// Public builds the public statistics; nil serves none.
@@ -123,7 +125,11 @@ func (m *Monitor) Start(context.Context) error {
 	m.tickMu.Lock()
 	m.takeRequest(ctx)
 	m.tickMu.Unlock()
-	m.wg.Add(2)
+	m.wg.Add(3)
+	go func() {
+		defer m.wg.Done()
+		m.cfg.FeeCover.Run(ctx)
+	}()
 	go func() {
 		defer m.wg.Done()
 		m.cfg.Intake.Run(ctx)
@@ -232,6 +238,14 @@ func (m *Monitor) check(ctx context.Context) Readiness {
 		checks = append(checks, Check{Name: "intake", Run: func(context.Context) error {
 			if m.cfg.Intake.Closed() {
 				return errors.New("order intake is closed: no new work is taken")
+			}
+			return nil
+		}})
+	}
+	if m.cfg.FeeCover != nil {
+		checks = append(checks, Check{Name: "fee_cover", Run: func(context.Context) error {
+			if m.cfg.FeeCover.Closed() {
+				return errors.New("no fee-free allowance and no balance to send a transaction: no new work is taken")
 			}
 			return nil
 		}})
