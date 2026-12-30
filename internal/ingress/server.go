@@ -152,6 +152,11 @@ func WithReadMaxBytes(maxMessageBytes uint64) Option {
 	}
 }
 
+// defaultIdleTimeout closes a connection that has had no request for that long. A request that is
+// still running, such as a dispatch stream without traffic or an upload that pauses, keeps its
+// connection: over HTTP/2 only a connection without open streams is idle.
+const defaultIdleTimeout = 3 * time.Minute
+
 type Server struct {
 	// local serves OpenTaskLocally once the Server has started.
 	local                atomic.Pointer[http.Handler]
@@ -187,6 +192,7 @@ type Server struct {
 
 	tlsCertificate *tls.Certificate
 	tlsMinVersion  uint16
+	idleTimeout    time.Duration
 
 	srv    *http.Server
 	listen func(network, address string) (net.Listener, error)
@@ -217,7 +223,7 @@ func New(log *slog.Logger, cfg config.IngressConfig, auth AuthParams, h Handler,
 	if err != nil {
 		return nil, fmt.Errorf("parse ip whitelist: %w", err)
 	}
-	s := &Server{log: log, cfg: cfg, h: h, auth: auth, apiKeys: keys, whitelist: nets, listen: net.Listen}
+	s := &Server{log: log, cfg: cfg, h: h, auth: auth, apiKeys: keys, whitelist: nets, listen: net.Listen, idleTimeout: defaultIdleTimeout}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -252,6 +258,7 @@ func (s *Server) Start(_ context.Context) error {
 			Addr:              addr,
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       s.idleTimeout,
 			TLSConfig: &tls.Config{
 				Certificates: []tls.Certificate{*s.tlsCertificate},
 				MinVersion:   minVer,
@@ -270,8 +277,9 @@ func (s *Server) Start(_ context.Context) error {
 	// h2c: let plaintext HTTP/2 gRPC clients connect without TLS
 	s.srv = &http.Server{
 		Addr:              addr,
-		Handler:           h2c.NewHandler(handler, &http2.Server{}),
+		Handler:           h2c.NewHandler(handler, &http2.Server{IdleTimeout: s.idleTimeout}),
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       s.idleTimeout,
 	}
 	go func() {
 		s.log.Info("ingress listening (connect: grpc + grpc-web + http/json)", "addr", addr)

@@ -25,6 +25,10 @@ import (
 // call reads it again at once.
 const endpointTTL = 5 * time.Minute
 
+// peerIdleTimeout ends a connection to a member no call has used for that long. It is shorter than
+// the member's own idle timeout (ingress), so a call does not meet a connection being closed.
+const peerIdleTimeout = 2 * time.Minute
+
 // participantBuilder is the descriptor participant type of a Builder.
 const participantBuilder = "BUILDER"
 
@@ -49,7 +53,16 @@ type ChainPeers struct {
 
 type peerClient struct {
 	client   nexusv1connect.BuilderSyncServiceClient
+	http     *http.Client
 	resolved time.Time
+}
+
+// close releases the client's connections. A call still running on one keeps it; the transport's
+// idle timeout closes that one later.
+func (c peerClient) close() {
+	if c.http != nil {
+		c.http.CloseIdleConnections()
+	}
 }
 
 // NewChainPeers builds ChainPeers over the chain's descriptors.
@@ -67,8 +80,10 @@ func (p *ChainPeers) Sync(ctx context.Context, operator string, req *nexusv1.Syn
 	if err != nil && connect.CodeOf(err) != connect.CodeResourceExhausted {
 		// A member that only rate-limited the call is reachable where it is.
 		p.mu.Lock()
+		dropped := p.clients[operator]
 		delete(p.clients, operator)
 		p.mu.Unlock()
+		dropped.close()
 		return nil, err
 	}
 	if err != nil {
@@ -94,8 +109,10 @@ func (p *ChainPeers) client(ctx context.Context, operator string) (nexusv1connec
 	}
 	client := nexusv1connect.NewBuilderSyncServiceClient(httpClient, baseURL)
 	p.mu.Lock()
-	p.clients[operator] = peerClient{client: client, resolved: p.now()}
+	replaced := p.clients[operator]
+	p.clients[operator] = peerClient{client: client, http: httpClient, resolved: p.now()}
 	p.mu.Unlock()
+	replaced.close()
 	return client, nil
 }
 
@@ -124,7 +141,8 @@ func (p *ChainPeers) endpoint(ctx context.Context, operator string) (chaincli.Se
 }
 
 // peerHTTPClient is the HTTP client and base URL of an endpoint: plaintext for http, TLS for
-// https/grpcs, pinned to the endpoint's public key hash when it has one.
+// https/grpcs, pinned to the endpoint's public key hash when it has one. Every client has its own
+// transport, whose idle connections end after peerIdleTimeout.
 func peerHTTPClient(e chaincli.ServiceEndpoint) (*http.Client, string, error) {
 	u, err := url.Parse(e.URI)
 	if err != nil || u.Host == "" {
@@ -132,7 +150,7 @@ func peerHTTPClient(e chaincli.ServiceEndpoint) (*http.Client, string, error) {
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http":
-		return &http.Client{}, "http://" + u.Host + strings.TrimRight(u.Path, "/"), nil
+		return &http.Client{Transport: &http.Transport{IdleConnTimeout: peerIdleTimeout}}, "http://" + u.Host + strings.TrimRight(u.Path, "/"), nil
 	case "https", "grpcs":
 	default:
 		return nil, "", fmt.Errorf("endpoint scheme %q is not http, https or grpcs", u.Scheme)
@@ -156,6 +174,6 @@ func peerHTTPClient(e chaincli.ServiceEndpoint) (*http.Client, string, error) {
 			return nil
 		}
 	}
-	transport := &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true}
+	transport := &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true, IdleConnTimeout: peerIdleTimeout}
 	return &http.Client{Transport: transport}, "https://" + u.Host + strings.TrimRight(u.Path, "/"), nil
 }
