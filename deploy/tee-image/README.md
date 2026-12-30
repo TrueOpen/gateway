@@ -157,7 +157,8 @@ With `trueopen-check-sender` this gateway sends the check orders of the chain's 
   audits each of those orders.
 - `on`: the gateway measures the length of the delivered audio itself and compares it with the length the Worker reports. An
   order whose Worker does not report more than that, within the chain's tolerance, is audited at the normal rate. All others are
-  still audited every time.
+  still audited every time. The measured file must be the one the receipt commits to, and only a speech order can pass this way.
+- Transcription is still audited every time: its length is that of the input audio, not of the output the receipt commits to.
 - Speech needs no billing spec for this, and the image holds none. Text needs one: with `on`, text orders are audited as with
   `off`, but their receipts go on chain up to 1.5 seconds later (`v1.receipts.outcome_wait_ms`). Images and video do not change.
 - It is read at start. A later change needs a restart, and a restart loses the audit keys in memory: wait until the gateway has

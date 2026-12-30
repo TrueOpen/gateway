@@ -1,6 +1,7 @@
 package v1receipt
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+
+	"github.com/TrueOpen/wire/dispatch"
 
 	sharedv1 "github.com/TrueOpen/nexus/gen/trueopen/shared/v1"
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
@@ -264,6 +267,10 @@ func (s *Service) resolveFields(ctx context.Context, sessionID, taskID string, r
 		return Uncovered(units, "billing_check_disabled"), true
 	}
 	o, found := s.d.Outcomes.LookupSessionTaskOutcome(sessionID, taskID)
+	if found && o.UnitKind == dispatch.BillingUnitAudioDurationUnits &&
+		(!IsSpeech(*taskType) || !bytes.Equal(o.CanonicalContentSHA256[:], receipt.GetOutputHash())) {
+		found = false // the length of another file says nothing about this receipt
+	}
 	if found && OutcomeDefinitive(o) {
 		return FieldsFromOutcome(o, true, units), true
 	}
