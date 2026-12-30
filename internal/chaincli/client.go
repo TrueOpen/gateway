@@ -58,6 +58,7 @@ type client struct {
 	latestBlock latestBlockClient
 	cometInfo   cometInfoClient
 	nodeConfig  nodeConfigClient // cosmos.base.node.v1beta1.Service (minimum-gas-prices)
+	bank        bankBalanceClient
 	gasPrice    minGasPriceCache
 
 	taskEvents  taskv1connect.TaskEventServiceClient
@@ -105,6 +106,7 @@ func New(log *slog.Logger, cfg config.ChainConfig, options ...Option) Client {
 	latestBlock := newCosmosLatestBlockClient(grpcHTTP, grpcBase, connect.WithGRPC())
 	cometInfo := newCosmosCometInfoClient(grpcHTTP, grpcBase, connect.WithGRPC())
 	nodeConfig := newCosmosNodeConfigClient(grpcHTTP, grpcBase, connect.WithGRPC())
+	bank := newCosmosBankClient(grpcHTTP, grpcBase, connect.WithGRPC())
 
 	// Event streams are long-lived connections: no client Timeout; the lifetime is controlled by ctx.
 	streamHTTP := &http.Client{Transport: h2cTransport}
@@ -122,6 +124,7 @@ func New(log *slog.Logger, cfg config.ChainConfig, options ...Option) Client {
 		latestBlock: latestBlock,
 		cometInfo:   cometInfo,
 		nodeConfig:  nodeConfig,
+		bank:        bank,
 		taskEvents:  taskEvents,
 		hubEvents:   hubEvents,
 		events:      make(chan ChainEvent, 256),
