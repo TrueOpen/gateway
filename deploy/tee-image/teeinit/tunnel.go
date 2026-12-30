@@ -69,12 +69,11 @@ func loadNetwork(raw []byte) (*networkConfig, error) {
 		if err != nil || host != "127.0.0.1" {
 			return nil, fmt.Errorf("network.json: listen %q must be on 127.0.0.1", t.Listen)
 		}
-		node, ok := cfg.Nodes[t.Node]
-		if !ok || t.Port == 0 {
+		if _, ok := cfg.Nodes[t.Node]; !ok || t.Port == 0 {
 			return nil, fmt.Errorf("network.json: tunnel %s needs a port and one of the nodes, got node %q port %d", t.Listen, t.Node, t.Port)
 		}
 		used[t.Node] = true
-		t.remote = remote{Addr: net.JoinHostPort(node.Host, strconv.Itoa(int(t.Port))), SPKISHA256: node.SPKISHA256}
+		t.remote = cfg.remote(t)
 	}
 	for name, node := range cfg.Nodes {
 		if node.Host == "" || strings.ContainsAny(node.Host, ":/ ") {
@@ -90,6 +89,11 @@ func loadNetwork(raw []byte) (*networkConfig, error) {
 	return &cfg, nil
 }
 
+func (cfg *networkConfig) remote(t *tunnel) remote {
+	node := cfg.Nodes[t.Node]
+	return remote{Addr: net.JoinHostPort(node.Host, strconv.Itoa(int(t.Port))), SPKISHA256: node.SPKISHA256}
+}
+
 func startTunnels(path string) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -99,6 +103,7 @@ func startTunnels(path string) error {
 	if err != nil {
 		return err
 	}
+	readNodeOrder(cfg, logf)
 	for i := range cfg.Tunnels {
 		t := &cfg.Tunnels[i]
 		l, err := net.Listen("tcp", t.Listen)
