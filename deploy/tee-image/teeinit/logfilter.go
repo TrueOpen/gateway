@@ -167,13 +167,31 @@ var nexusRestarts atomic.Int64
 // the VM besides nexus's own public endpoints.
 func heartbeat() {
 	for {
-		logf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s load1=%s log_lines_dropped=%d intake=%s",
-			firstField("/proc/uptime"), nexusRestarts.Load(), memAvailable(), firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
+		guarded("heartbeat", func() { logf("%s", heartbeatLine()) })
+		guarded("metrics", reportMetrics)
 		for range 12 {
-			reportSockets()
+			guarded("listening sockets", reportSockets)
 			time.Sleep(5 * time.Second)
 		}
 	}
+}
+
+func heartbeatLine() string {
+	mem := meminfo()
+	return fmt.Sprintf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s mem_cached_kb=%s mem_shmem_kb=%s mem_anon_kb=%s load1=%s log_lines_dropped=%d intake=%s",
+		firstField("/proc/uptime"), nexusRestarts.Load(), mem("MemAvailable"), mem("Cached"), mem("Shmem"), mem("AnonPages"),
+		firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
+}
+
+// guarded runs one report. teeinit is process 1: a panic that left it would restart the whole VM, so
+// a report that panics only costs its line. The panic value is not printed.
+func guarded(name string, report func()) {
+	defer func() {
+		if recover() != nil {
+			logf("%s report failed", name)
+		}
+	}()
+	report()
 }
 
 func firstField(path string) string {
@@ -185,12 +203,15 @@ func firstField(path string) string {
 	return fields[0]
 }
 
-func memAvailable() string {
+// meminfo returns a reader of the values in one snapshot of /proc/meminfo.
+func meminfo() func(name string) string {
 	raw, _ := os.ReadFile("/proc/meminfo")
 	lines := strings.Split(string(raw), "\n")
-	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "MemAvailable:") })
-	if i < 0 {
-		return "?"
+	return func(name string) string {
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, name+":") })
+		if i < 0 {
+			return "?"
+		}
+		return strings.Fields(lines[i])[1]
 	}
-	return strings.Fields(lines[i])[1]
 }

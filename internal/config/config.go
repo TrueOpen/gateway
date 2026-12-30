@@ -44,6 +44,7 @@ type Config struct {
 	BillingCheck   BillingCheckConfig   `yaml:"billing_check"`
 	InlineMedia    InlineMediaConfig    `yaml:"inline_media"`
 	Probe          ProbeConfig          `yaml:"probe"`
+	Metrics        MetricsConfig        `yaml:"metrics"`
 	// V1 holds the V1 off-chain wiring: the event bus and the per-package sections (config/v1*.go).
 	V1 V1Config `yaml:"v1"`
 	// AuditMaterial is the V1 audit material plane and heartbeat (C4); both
