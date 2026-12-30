@@ -61,6 +61,8 @@ type ProcessMetrics struct {
 	blockAge      window
 	eventLag      window
 
+	panicLog sync.Once
+
 	srv    *http.Server
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -101,7 +103,7 @@ func (p *ProcessMetrics) Start(context.Context) error {
 		ticker := time.NewTicker(sampleInterval)
 		defer ticker.Stop()
 		for {
-			p.sample(ctx)
+			p.sampleGuarded(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -124,6 +126,17 @@ func (p *ProcessMetrics) Stop(context.Context) error {
 	return err
 }
 
+// sampleGuarded keeps a panic in a source from ending the process: it costs that reading only. The
+// first one is logged.
+func (p *ProcessMetrics) sampleGuarded(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			p.panicLog.Do(func() { p.log.Error("process metrics sample panicked", "err", fmt.Sprint(r)) })
+		}
+	}()
+	p.sample(ctx)
+}
+
 // sample takes one reading of the chain. While the chain node does not answer, the age keeps growing
 // from the last block seen, so an outage shows in the quantiles instead of leaving a gap.
 func (p *ProcessMetrics) sample(ctx context.Context) {
@@ -134,17 +147,7 @@ func (p *ProcessMetrics) sample(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		p.mu.Lock()
-		if err != nil {
-			p.blockFailures++
-		} else if at.After(p.lastBlock) {
-			p.lastBlock = at
-		}
-		if !p.lastBlock.IsZero() {
-			// The block time may be slightly ahead of this machine's clock.
-			p.blockAge.add(max(0, p.cfg.Now().Sub(p.lastBlock).Seconds()))
-		}
-		p.mu.Unlock()
+		p.addBlock(at, err, p.cfg.Now())
 	}
 	if p.cfg.EventLag != nil {
 		if lag, known := p.cfg.EventLag(); known {
@@ -152,6 +155,20 @@ func (p *ProcessMetrics) sample(ctx context.Context) {
 			p.eventLag.add(float64(lag))
 			p.mu.Unlock()
 		}
+	}
+}
+
+func (p *ProcessMetrics) addBlock(at time.Time, err error, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err != nil {
+		p.blockFailures++
+	} else if at.After(p.lastBlock) {
+		p.lastBlock = at
+	}
+	if !p.lastBlock.IsZero() {
+		// The block time may be slightly ahead of this machine's clock.
+		p.blockAge.add(max(0, now.Sub(p.lastBlock).Seconds()))
 	}
 }
 

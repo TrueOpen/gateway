@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,25 @@ func TestNetworksServeMetricsWhereTeeinitReadsThem(t *testing.T) {
 		}
 		if !strings.Contains(string(raw), "\nmetrics:\n  listen_addr: \""+addr+"\"\n") {
 			t.Errorf("%s does not serve metrics on %s", f, addr)
+		}
+	}
+}
+
+// teeinit is process 1: a panic in a report must not leave it.
+func TestGuardedKeepsAPanicInside(t *testing.T) {
+	ran := false
+	guarded("test", func() { panic("secret") })
+	guarded("test", func() { ran = true })
+	if !ran {
+		t.Fatal("the next report did not run")
+	}
+}
+
+func TestHeartbeatShowsMemoryFileSystemsApart(t *testing.T) {
+	line := heartbeatLine()
+	for _, name := range []string{"mem_available_kb", "mem_cached_kb", "mem_shmem_kb", "mem_anon_kb"} {
+		if !regexp.MustCompile(` ` + name + `=[0-9]+ `).MatchString(line) {
+			t.Errorf("no %s in %q", name, line)
 		}
 	}
 }

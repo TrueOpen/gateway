@@ -1,9 +1,11 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
@@ -170,5 +172,26 @@ func TestProcessMetricsEndpoint(t *testing.T) {
 	if c, err := net.Dial("tcp", addr); err == nil {
 		_ = c.Close()
 		t.Fatal("still listening after Stop")
+	}
+}
+
+// A panicking source costs its reading, not the process, and leaves nothing locked behind.
+func TestProcessMetricsSamplingSurvivesAPanic(t *testing.T) {
+	var logged bytes.Buffer
+	p := NewProcessMetrics(ProcessMetricsConfig{
+		Log:       slog.New(slog.NewTextHandler(&logged, nil)),
+		BlockTime: func(context.Context) (time.Time, error) { return time.Now(), nil },
+		EventLag:  func() (uint64, bool) { panic("broken source") },
+	})
+	p.sampleGuarded(context.Background())
+	p.sampleGuarded(context.Background())
+	if got := len(p.blockAge.sorted()); got != 2 {
+		t.Fatalf("%d block readings, want 2", got)
+	}
+	if !strings.Contains(string(p.render()), "nexus_block_age_seconds") {
+		t.Fatal("no numbers after a panic")
+	}
+	if n := strings.Count(logged.String(), "sample panicked"); n != 1 {
+		t.Fatalf("logged %d times, want once:\n%s", n, logged.String())
 	}
 }

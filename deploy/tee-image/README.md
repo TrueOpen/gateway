@@ -190,8 +190,12 @@ The port carries about 11 KB/s; under load ordinary lines are dropped, counted i
 boot measurements, key, attestation and configuration events are always written. `listening sockets:` shows every socket that
 accepts traffic.
 
-Once a minute the port shows the health of the machine: `heartbeat` (free memory, page cache `mem_cached_kb`, anonymous
-memory `mem_anon_kb`, load) and `metrics`, the numbers nexus serves on `127.0.0.1:9464` inside the VM: memory, goroutines,
+Once a minute the port shows the health of the machine: `heartbeat` (available memory, `mem_cached_kb`, `mem_shmem_kb`,
+anonymous memory `mem_anon_kb`, load) and `metrics`, the numbers nexus serves on `127.0.0.1:9464` inside the VM: memory, goroutines,
 file descriptors, connection counts, and the 50th, 95th and 99th percentile and the maximum over the last ten minutes of
 the age of the newest block and of the blocks not handled yet. That port cannot be reached from outside, and only numbers
 with a name on teeinit's own list are printed.
+
+`mem_cached_kb` includes the memory file systems, which hold nexus's data directory; `mem_shmem_kb` is that part. The kernel
+can take back the rest of the cache but not this part, so a data directory that keeps growing shows as a growing
+`mem_shmem_kb`, not in `mem_anon_kb` or `rss_bytes`.
