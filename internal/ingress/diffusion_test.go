@@ -328,6 +328,26 @@ func TestDiffusionCheckerPreDispatchValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("text the engines do not take is refused before dispatch", func(t *testing.T) {
+		image := makeDiffusionOrder(modelID, sharedv1.TaskType_TASK_TYPE_IMAGE_GENERATION, 20)
+		video := makeDiffusionOrder(videoModelID, sharedv1.TaskType_TASK_TYPE_VIDEO_GENERATION, 480)
+		input := func(prompt string) []byte {
+			return []byte(`{"prompt":"` + prompt + `","seed":"42","negative_prompt":"","guidance_milli":7500}`)
+		}
+		if err := imageChecker.CheckOrderInput(context.Background(), image, input("sunset")); err != nil {
+			t.Fatalf("image order refused: %v", err)
+		}
+		if err := videoChecker.CheckOrderInput(context.Background(), video, input("sunset")); err != nil {
+			t.Fatalf("video order refused: %v", err)
+		}
+		if err := imageChecker.CheckOrderInput(context.Background(), image, input(" ")); !errors.Is(err, diffusion.ErrInvalidOrder) {
+			t.Fatalf("blank image prompt err = %v, want ErrInvalidOrder", err)
+		}
+		if err := videoChecker.CheckOrderInput(context.Background(), video, input("sunset, embedding:style")); !errors.Is(err, diffusion.ErrInvalidOrder) {
+			t.Fatalf("unsupported video prompt err = %v, want ErrInvalidOrder", err)
+		}
+	})
+
 	t.Run("strict 4-key input validation", func(t *testing.T) {
 		if err := imageChecker.CheckInput([]byte(`{"prompt":"sunset","seed":"42","negative_prompt":"","guidance_milli":7500}`)); err != nil {
 			t.Fatalf("valid input rejected: %v", err)
