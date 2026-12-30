@@ -10,10 +10,10 @@ import (
 // Limits on the text of an order, checked before dispatch on top of the input form.
 // Keep in step with the shared order text cases (testdata/order_text_v1.json).
 const (
-	// In characters, as everywhere else in the service. The registered text encoders make about one
-	// token per character at most, so this bounds the bytes and the tokens of a prompt too.
 	maxPromptChars         = 4000
 	maxNegativePromptChars = 2000
+	// Of either prompt, in UTF-8.
+	maxPromptBytes = 8000
 
 	maxPromptNesting   = 32
 	embeddingReference = "embedding:"
@@ -65,11 +65,11 @@ const InputPromptUnsupported = "prompt_unsupported"
 
 // CheckText refuses an image or video order whose text is outside the limits.
 func (o OrderInput) CheckText(video bool) error {
-	if utf8.RuneCountInString(o.Prompt) > maxPromptChars {
-		return &InputError{Code: "prompt_too_long", Detail: "prompt must hold at most 4000 characters"}
+	if len(o.Prompt) > maxPromptBytes || utf8.RuneCountInString(o.Prompt) > maxPromptChars {
+		return &InputError{Code: "prompt_too_long", Detail: "prompt must hold at most 4000 characters and 8000 bytes in UTF-8"}
 	}
-	if utf8.RuneCountInString(o.NegativePrompt) > maxNegativePromptChars {
-		return &InputError{Code: "negative_prompt_too_long", Detail: "negative_prompt must hold at most 2000 characters"}
+	if len(o.NegativePrompt) > maxPromptBytes || utf8.RuneCountInString(o.NegativePrompt) > maxNegativePromptChars {
+		return &InputError{Code: "negative_prompt_too_long", Detail: "negative_prompt must hold at most 2000 characters and 8000 bytes in UTF-8"}
 	}
 	if blankText(o.Prompt) {
 		return &InputError{Code: "prompt_empty", Detail: "prompt must hold visible text"}
