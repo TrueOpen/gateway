@@ -26,6 +26,33 @@ const handraiseKeyWarnInterval = time.Minute
 // the message is dropped.
 var errUplinkRefused = errors.New("uplink message refused")
 
+// Reason codes of a refused uplink message whose error names no kind of its own.
+const (
+	reasonUnverified = "UNVERIFIED"
+	reasonOther      = "OTHER"
+)
+
+// refusalReason names the kind of refusal err is, for the log: a fixed word, never a value from the
+// message, because it is printed where error texts are withheld.
+func refusalReason(err error) string {
+	var kind interface{ ReasonCode() string }
+	switch {
+	case errors.As(err, &kind):
+		return kind.ReasonCode()
+	case errors.Is(err, errUplinkRefused):
+		return reasonUnverified
+	default:
+		return reasonOther
+	}
+}
+
+// messageKind is the wire name of the business message frame carries, empty for a message a Cortex
+// may not send.
+func messageKind(frame *nexusv1.DispatchStreamFrameV1) string {
+	claims, _ := claimsOf(frame)
+	return claims.name
+}
+
 // uplinkClaims are the signer facts of one uplink business message: the fields its signature binds
 // that the stream must check against the bound Cortex.
 type uplinkClaims struct {

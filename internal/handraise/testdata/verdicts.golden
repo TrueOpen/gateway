@@ -1,0 +1,124 @@
+accepted
+  error: <nil>
+  codes: 
+  traces 0, held 0, current (101, 2), watermark (101, 2)
+resend of the current one
+  error: <nil>
+  codes: 
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+withdrawal
+  error: <nil>
+  codes: 
+  traces 0, held 0, current none, watermark (101, 2)
+nil
+  error: HANDRAISE_INVALID: handraise without a member
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+schema version
+  error: HANDRAISE_INVALID: schema_version 2
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+wrong chain
+  error: HANDRAISE_INVALID: handraise for chain "other-chain"
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+other builder
+  error: HANDRAISE_INVALID: handraise addressed to another Builder
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+other operator
+  error: HANDRAISE_INVALID: handraise member is not the stream operator
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+expiry before issue
+  error: HANDRAISE_INVALID: expiry_height before issued_height
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+no authorization nonce
+  error: HANDRAISE_INVALID: handraise without service_authorization_nonce
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+slots without profiles
+  error: HANDRAISE_INVALID: handraise without profiles offers free slots; only a withdrawal (free_slot_count 0) has no profiles
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+unsorted profiles
+  error: HANDRAISE_INVALID: profiles must be in strictly ascending (model_id, profile_version) order
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+short signature
+  error: HANDRAISE_INVALID: service_signature must be 64 bytes
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+bad model id
+  error: HANDRAISE_INVALID: dispatch: strict decode: model_id requires raw32
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+expired
+  error: HANDRAISE_INVALID: handraise expiring at 151 is behind chain height 152
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+ahead, held
+  error: HANDRAISE_AHEAD_OF_CHAIN: handraise issued at 101, chain height 97
+  codes: ahead
+  traces 0, held 1, current (100, 1), watermark (100, 1)
+ahead, too far to hold
+  error: HANDRAISE_AHEAD_OF_CHAIN: handraise issued at 101, chain height 10
+  codes: ahead
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+at the height tolerance
+  error: <nil>
+  codes: 
+  traces 0, held 0, current (101, 2), watermark (101, 2)
+replayed order
+  error: HANDRAISE_INVALID: handraise (99, 9) is not newer than the newest accepted (100, 1)
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+re-signed too fast
+  error: HANDRAISE_INVALID: handraise re-signed faster than handraise_min_change_interval_ms
+  codes: invalid
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+no service key
+  error: HANDRAISE_INVALID: no key: service key unavailable
+  codes: invalid
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+key read failed
+  error: handraise chain read failed: read current CORTEX service key: down
+  codes: chain-unavailable
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+old authorization nonce
+  error: HANDRAISE_INVALID: service_authorization_nonce 2 is not the current 3
+  codes: invalid
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+forged signature
+  error: HANDRAISE_INVALID: signature does not verify
+  codes: invalid
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+not in the pool
+  error: HANDRAISE_NOT_ELIGIBLE: operator is not an eligible candidate pool member
+  codes: not-eligible
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+bad pool row
+  error: HANDRAISE_NOT_ELIGIBLE: invalid candidate pool snapshot: no inputs
+  codes: not-eligible invalid-snapshot
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+locked to the Verifier role
+  error: HANDRAISE_NOT_ELIGIBLE: operator is locked to the Verifier role: op
+  codes: not-eligible verifier-locked
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+pool read failed
+  error: handraise chain read failed: read candidate pool: down
+  codes: chain-unavailable
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+no fresh support
+  error: HANDRAISE_NOT_ELIGIBLE: no fresh support for model 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d profile 1
+  codes: not-eligible
+  traces 1, held 0, current (100, 1), watermark (100, 1)
+support read failed
+  error: handraise chain read failed: read profile support: down
+  codes: chain-unavailable
+  traces 0, held 0, current (100, 1), watermark (100, 1)
+height read failed
+  error: handraise chain read failed: read chain height: down
+  codes: chain-unavailable
+  traces 0, held 0, current (100, 1), watermark (100, 1)
