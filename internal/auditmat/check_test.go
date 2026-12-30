@@ -147,6 +147,8 @@ func TestCheckEnvelopeAnswersAsWire(t *testing.T) {
 					compare(label+", other key", env, otherKey, size, hash, tf)
 					compare(label+", other size", env, key, size+1, hash, tf)
 					compare(label+", other hash", env, key, size, [32]byte{1}, tf)
+					tf.InputSize, tf.OutputSize = tf.InputSize+1, tf.OutputSize+1
+					compare(label+", other file sizes", env, key, size, hash, tf)
 				}
 			}
 		}
