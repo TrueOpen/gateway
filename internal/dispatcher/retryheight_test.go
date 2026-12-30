@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/TrueOpen/wire/dispatch"
+	"google.golang.org/protobuf/proto"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/chaincli"
@@ -272,6 +274,33 @@ func TestProbeRefusesARetryForAnotherPool(t *testing.T) {
 		e.orderTerms = forOther
 		if err := e.d.Probe(context.Background(), e.order(s, 0, 2)); err != nil {
 			t.Fatalf("probe = %v", err)
+		}
+	})
+	t.Run("models without a handraise", func(t *testing.T) {
+		e, s := setup(t, member(op1), member(op3))
+		fail(e, s)
+		retry := e.order(s, 0, 2)
+		for i := range 3 {
+			var signed taskv1.SignedOrderV2
+			if err := proto.Unmarshal(retry.SignedOrder, &signed); err != nil {
+				t.Fatal(err)
+			}
+			model := fill32(byte(0x90 + i))
+			signed.Order.ModelId = model[:]
+			raw, err := proto.Marshal(&signed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry.SignedOrder = raw
+			err = e.d.Probe(context.Background(), retry)
+			if !errors.Is(err, dispatchdraw.ErrNoCapacity) || !strings.Contains(err.Error(), "no admitted handraise") {
+				t.Fatalf("probe = %v", err)
+			}
+		}
+		e.drawer.mu.Lock()
+		defer e.drawer.mu.Unlock()
+		if e.drawer.poolReads != 0 {
+			t.Fatalf("%d pools were read for models no node serves", e.drawer.poolReads)
 		}
 	})
 	t.Run("a sequence never sent", func(t *testing.T) {

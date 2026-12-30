@@ -888,8 +888,9 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 // once no member is left to ask, or the skips passed max_skips, none is before the next epoch draws
 // the order afresh (*dispatchdraw.EpochExhaustedError naming that epoch's first height). The same
 // goes for a retry that draws from another pool than the earlier attempts, as an order for another
-// model does (otherPool). A retry in another epoch, of a session bound elsewhere (a takeover) or
-// since bound again, or whose session cannot be read, is left to the walk.
+// model does (otherPool); without a handraise for its model Probe refuses it with no pool read. A
+// retry in another epoch, of a session bound elsewhere (a takeover) or since bound again, or whose
+// session cannot be read, is left to the walk.
 func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch dispatchdraw.Epoch) error {
 	prev := d.get(stateKey(o.SessionID, o.OrderSequence))
 	if prev == nil {
@@ -919,7 +920,7 @@ func (d *Dispatcher) exhaustedRetry(ctx context.Context, o types.Order, epoch di
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, skipsExhausted(skips, maxSkips, summary))
 	case !left && (!stakeless || pass >= 3):
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, membersExhausted(cursor, members, summary))
-	case d.otherPool(ctx, signed.GetOrder(), epoch, drawnFrom):
+	case d.raised(signed.GetOrder()) && d.otherPool(ctx, signed.GetOrder(), epoch, drawnFrom):
 		return d.epochExhausted(ctx, o.SessionID, o.OrderSequence, epoch.Number, otherPoolReason)
 	default:
 		return nil
@@ -939,7 +940,7 @@ func membersExhausted(cursor, members uint64, summary string) string {
 }
 
 // epochExhausted is the NO_CAPACITY error of an order sequence that cannot dispatch again in
-// epoch, with reason (skipsExhausted or membersExhausted). Its RetryHeight is the next epoch's
+// epoch, with reason (skipsExhausted, membersExhausted or otherPoolReason). Its RetryHeight is the next epoch's
 // first height when readable. Probe's answer to such a retry and the walk's own failure share it,
 // so both name the same reason and height.
 func (d *Dispatcher) epochExhausted(ctx context.Context, sessionID string, sequence, epoch uint64, reason string) *dispatchdraw.EpochExhaustedError {
@@ -951,6 +952,12 @@ func (d *Dispatcher) epochExhausted(ctx context.Context, sessionID string, seque
 			"session_id", sessionID, "order_sequence", sequence, "err", err)
 	}
 	return exhausted
+}
+
+// raised reports whether the latest root passes probeRoot for o.
+func (d *Dispatcher) raised(o *taskv1.TaskOrderV3) bool {
+	root, ok := d.cfg.Handraises.LatestRoot()
+	return ok && probeRoot(root, o, d.cfg.Sessions.Head()) == nil
 }
 
 // probeRoot accepts an order the root holds an admitted handraise for that serves its profile, has

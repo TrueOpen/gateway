@@ -416,6 +416,8 @@ type fakeDrawer struct {
 	cached *dispatchdraw.Pool
 	// startErr fails StartHeight; poolErr fails Pool.
 	startErr, poolErr error
+	// poolReads counts the calls of Pool.
+	poolReads int
 	// others are the members drawn for profiles other than testProfile.
 	others map[dispatchdraw.Profile][]dispatch.RosterMember
 }
@@ -439,6 +441,7 @@ func (d *fakeDrawer) CachedPool(_ dispatchdraw.Epoch, profile dispatchdraw.Profi
 func (d *fakeDrawer) Pool(_ context.Context, ep dispatchdraw.Epoch, profile dispatchdraw.Profile) (*dispatchdraw.Pool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.poolReads++
 	if d.poolErr != nil {
 		return nil, d.poolErr
 	}
