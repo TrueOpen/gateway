@@ -2,6 +2,8 @@ package auditmat
 
 import (
 	"crypto/sha256"
+	"errors"
+	"fmt"
 
 	"github.com/TrueOpen/wire/auditmaterial"
 
@@ -97,28 +99,23 @@ func FactsFromChain(chainID string, taskID [32]byte, t ChainTask) TaskFacts {
 	return f
 }
 
-// resolveFacts turns TaskFacts into the facts of auditmaterial.CheckEnvelope.
-// Unknown facts are taken from the bundle itself (so that the comparison is
-// vacuous); this needs the plaintext, which is opened with key. When the
-// envelope cannot be opened or unpacked the returned facts still carry what is
-// known and CheckEnvelope reports items 1 or 2 itself. A known output means
-// the bundle must carry output.bin (CheckOutputRef stays nil).
-func resolveFacts(chainID string, taskID [32]byte, key auditmaterial.Key, envelope []byte, tf TaskFacts) auditmaterial.Facts {
-	facts := auditmaterial.Facts{
-		ChainID: chainID, TaskID: taskID,
-		InputHash: tf.InputHash, InputSize: tf.InputSize,
-		OutputHash: tf.OutputHash, OutputSize: tf.OutputSize,
-		Evidence: tf.Evidence, MaxPlainBytes: tf.MaxPlainBytes,
+// checkEnvelope runs the five checks of auditmaterial.CheckEnvelope, in its order and with its item
+// numbers, on an envelope that must have the given size and hash. It differs only in the facts that
+// are not Known: they are not compared. auditmaterial.Facts cannot leave a fact out, and to take it
+// from the bundle first would decrypt and unpack the envelope a second time.
+func checkEnvelope(chainID string, taskID [32]byte, key auditmaterial.Key, envelope []byte, size uint64, hash [32]byte, tf TaskFacts) auditmaterial.Result {
+	fail := func(item uint32, err error) auditmaterial.Result {
+		return auditmaterial.Result{Item: item, Err: err}
 	}
-	if !tf.OutputKnown {
-		facts.CheckOutputRef = func([]byte) error { return nil }
+	if uint64(len(envelope)) != size {
+		return fail(auditmaterial.ItemOuter, fmt.Errorf("envelope is %d bytes, expected %d", len(envelope), size))
 	}
-	if tf.InputHashKnown && tf.InputSizeKnown && tf.OutputKnown {
-		return facts
+	if sha256.Sum256(envelope) != hash {
+		return fail(auditmaterial.ItemOuter, errors.New("envelope SHA-256 differs"))
 	}
 	plain, err := auditmaterial.Open(chainID, taskID, key, envelope)
 	if err != nil {
-		return facts
+		return fail(auditmaterial.ItemOuter, err)
 	}
 	maxPlain := tf.MaxPlainBytes
 	if maxPlain == 0 {
@@ -127,22 +124,44 @@ func resolveFacts(chainID string, taskID [32]byte, key auditmaterial.Key, envelo
 	bundle, err := auditmaterial.Unpack(plain, maxPlain)
 	auditmaterial.ZeroBytes(plain)
 	if err != nil {
-		return facts
+		return fail(auditmaterial.ItemInput, err)
 	}
-	defer bundle.Zero()
-	if input, ok := bundle.Get(auditmaterial.InputName); ok {
-		if !tf.InputHashKnown {
-			facts.InputHash = sha256.Sum256(input)
-		}
-		if !tf.InputSizeKnown {
-			// The hash, when known, fixes the size.
-			facts.InputSize = uint64(len(input))
-		}
+	if item, err := checkContents(bundle, tf); err != nil {
+		bundle.Zero()
+		return fail(item, err)
 	}
-	if !tf.OutputKnown {
-		if output, ok := bundle.Get(auditmaterial.OutputName); ok {
-			facts.OutputHash, facts.OutputSize = sha256.Sum256(output), uint64(len(output))
-		}
+	return auditmaterial.Result{Bundle: bundle}
+}
+
+// checkContents runs checks 2 to 5 and returns the item that failed with its error.
+func checkContents(bundle auditmaterial.Bundle, tf TaskFacts) (uint32, error) {
+	input, ok := bundle.Get(auditmaterial.InputName)
+	switch {
+	case !ok:
+		return auditmaterial.ItemInput, fmt.Errorf("bundle has no %s", auditmaterial.InputName)
+	case tf.InputSizeKnown && uint64(len(input)) != tf.InputSize,
+		tf.InputHashKnown && sha256.Sum256(input) != tf.InputHash:
+		return auditmaterial.ItemInput, fmt.Errorf("%s differs from the order input", auditmaterial.InputName)
 	}
-	return facts
+	output, hasOutput := bundle.Get(auditmaterial.OutputName)
+	_, hasRef := bundle.Get(auditmaterial.OutputRefName)
+	switch {
+	case hasOutput && hasRef:
+		return auditmaterial.ItemOutput, fmt.Errorf("bundle carries both %s and %s", auditmaterial.OutputName, auditmaterial.OutputRefName)
+	case !hasOutput && !hasRef:
+		return auditmaterial.ItemOutput, fmt.Errorf("bundle has no %s", auditmaterial.OutputName)
+	case hasRef && tf.OutputKnown:
+		// A known output is the delivered file, which the bundle must carry.
+		return auditmaterial.ItemOutput, fmt.Errorf("%s is not accepted for this task", auditmaterial.OutputRefName)
+	case hasOutput && tf.OutputKnown && (uint64(len(output)) != tf.OutputSize || sha256.Sum256(output) != tf.OutputHash):
+		return auditmaterial.ItemOutput, fmt.Errorf("%s differs from the receipt output", auditmaterial.OutputName)
+	}
+	if tf.Evidence == nil {
+		return auditmaterial.ItemPassed, nil
+	}
+	item, err := tf.Evidence(bundle)
+	if err != nil && item != auditmaterial.ItemTextRoot && item != auditmaterial.ItemSteps {
+		return auditmaterial.ItemTextRoot, errors.Join(err, fmt.Errorf("evidence check named item %d", item))
+	}
+	return item, err
 }

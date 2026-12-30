@@ -381,12 +381,24 @@ func (c *Client) GetVersion(ctx context.Context, key, versionID string, maxBytes
 	if resp.StatusCode/100 != 2 {
 		return nil, responseError(resp)
 	}
+	tooLarge := fmt.Errorf("s3: object exceeds %d bytes", maxBytes)
+	if n := resp.ContentLength; n >= 0 {
+		// The length is known: one buffer of it, where io.ReadAll would grow and copy its own.
+		if uint64(n) > maxBytes {
+			return nil, tooLarge
+		}
+		body := make([]byte, n)
+		if _, err := io.ReadFull(resp.Body, body); err != nil {
+			return nil, err
+		}
+		return body, nil
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
 	if err != nil {
 		return nil, err
 	}
 	if uint64(len(body)) > maxBytes {
-		return nil, fmt.Errorf("s3: object exceeds %d bytes", maxBytes)
+		return nil, tooLarge
 	}
 	return body, nil
 }
