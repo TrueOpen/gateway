@@ -793,6 +793,23 @@ newest), restart so the daemon holds it, then run `nexus builder register-vrf-ke
 files listed: the chain verifies an order with the key active in the order's epoch, so an old key
 stays needed until no unexpired order of the epochs it was active in remains.
 
+### Joining the BuilderSet
+
+Registration alone does not admit a Builder: governance adds it to the BuilderSet with
+`MsgReplaceBuilderSet`, which takes effect at a height announced in advance.
+
+- `nexus start` exits with `Hub BuilderSet version N does not contain Builder ...` until that height,
+  so run it under a supervisor that keeps restarting it, or start it once the new set is in effect.
+- Fund the Builder's compensation account (`MsgFundBuilderCompensation`) with at least
+  `builder_compensation_account_min_balance` (1 USDC on `trueopen-testnet-2`). Below that the Builder
+  takes no order: `OpenTask` answers `NEXUS_INGRESS_NO_CAPACITY` with the balance and the minimum, and
+  `/readyz` returns 503 with `builder_key` failing, although the key itself is fine.
+- A set change also touches the Builders already in it. An order signed a few blocks before the
+  effective height can still be dispatched under the old set and then be refused by the chain
+  (`OUTPUT_RECORD_REJECTED` in the SDK). Its output is void; the client signs the order again.
+- GPU nodes only connect to the Builders in their `dispatch.builders`, so the new address has to be
+  added there. It can be added before the set changes; the node keeps retrying the connection.
+
 ## Cross-language output stream harness
 
 `internal/ingress/e2e_harness_test.go` (build tag `e2eharness`, not part of `make test`) starts
