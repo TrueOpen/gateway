@@ -575,6 +575,9 @@ func isAllowedKeyServiceAddr(addr netip.Addr, allowed []netip.Prefix) bool {
 	return isPublicUnicastAddr(unmapped)
 }
 
+// pinnedIdleTimeout ends a connection of a pinnedTLSClient that no request uses.
+const pinnedIdleTimeout = 30 * time.Second
+
 // pinnedTLSClient accepts exactly the leaf certificate whose DER hashes to
 // pin, refuses all HTTP redirects, and dials only public unicast IPs and
 // the networks in opts.allowed.
@@ -602,6 +605,7 @@ func pinnedTLSClient(pin []byte, opts pinnedTLSOptions) *http.Client {
 	transport := &http.Transport{
 		TLSClientConfig:   cfg,
 		ForceAttemptHTTP2: true,
+		IdleConnTimeout:   pinnedIdleTimeout,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -672,6 +676,8 @@ func (f *c4KeyFetcher) FetchAuditKey(ctx context.Context, target auditmat.KeyTar
 		allowed:  f.allowed,
 		lookupIP: f.lookupIP,
 	})
+	// The client serves this call only: its connection ends with the request.
+	httpClient.Transport.(*http.Transport).DisableKeepAlives = true
 	if f.client != nil {
 		httpClient = f.client(target)
 	}
