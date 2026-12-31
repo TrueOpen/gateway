@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
+	"github.com/TrueOpen/nexus/internal/workerquota"
 )
 
 type pauseAll struct {
@@ -91,5 +92,67 @@ func TestSlotCounterNeedsAnAdmittedLeaf(t *testing.T) {
 	e.handraises.mu.Unlock()
 	if free, _ := e.d.SlotCounter()(op1, testProfile); free != 0 {
 		t.Fatalf("a Worker not admitted counts %d", free)
+	}
+}
+
+// A Worker the quota ledger holds as paused, or at the open order limit of its freeze, has no slot
+// to count. Before any figure was read nothing is refused, and the Worker counts again after the
+// chain lifted the limit although no order reached it meanwhile.
+func TestProbeCountsNoSlotOfALimitedWorker(t *testing.T) {
+	for name, tc := range map[string]struct {
+		facts  workerquota.Facts
+		paused bool
+		text   string
+	}{
+		"freeze limit": {workerquota.Facts{FreezeCap: 20, FreezeOrders: 20}, false, "2 have all the open orders"},
+		"paused":       {workerquota.Facts{Paused: true, PauseReasons: workerquota.PauseLateSubmission}, true, "dispatch to 2 of them is paused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, src := quotaEnv(t)
+			e.d.cfg.Quota = workerquota.New(src, workerquota.Options{Refresh: 2 * time.Second, Now: e.clock.Now})
+			o := e.order(e.session(0xaa, 0), 0, 1)
+			e.handraises.setRoot(0xd2, 2, op1, op3)
+			src.set(op1, tc.facts)
+			src.set(op3, tc.facts)
+			if err := e.d.Probe(context.Background(), o); err != nil {
+				t.Fatalf("probe before any figure was read = %v", err)
+			}
+			q := e.d.cfg.Quota.(*workerquota.Ledger)
+			q.Check(context.Background(), op1, "", 1)
+			if err := e.d.Probe(context.Background(), o); err != nil {
+				t.Fatalf("probe with one Worker not limited = %v", err)
+			}
+			q.Check(context.Background(), op3, "", 1)
+			err := e.d.Probe(context.Background(), o)
+			if !errors.Is(err, dispatchdraw.ErrNoCapacity) || !strings.Contains(err.Error(), tc.text) {
+				t.Fatalf("probe with both limited = %v", err)
+			}
+			if free, paused := e.d.SlotCounter()(op1, testProfile); free != 0 || paused != tc.paused {
+				t.Fatalf("slots of the limited Worker = %d, %v", free, paused)
+			}
+			src.set(op1, workerquota.Facts{})
+			e.clock.advance(3 * time.Second)
+			for deadline := time.Now().Add(5 * time.Second); e.d.Probe(context.Background(), o) != nil; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the Worker does not count again after the limit was lifted")
+				}
+			}
+		})
+	}
+}
+
+// The open orders left during a freeze bound the free slots shown.
+func TestSlotCounterIsBoundedByTheFreezeLimit(t *testing.T) {
+	e, src := quotaEnv(t)
+	e.handraises.setRoot(0xd2, 1, op1)
+	src.set(op1, workerquota.Facts{FreezeCap: 20, FreezeOrders: 19})
+	q := e.d.cfg.Quota.(*workerquota.Ledger)
+	q.Check(context.Background(), op1, "", 1)
+	if free, _ := e.d.SlotCounter()(op1, testProfile); free != 1 {
+		t.Fatalf("one open order left: %d slots", free)
+	}
+	q.Admit(context.Background(), op1, "out", 1, time.Minute)
+	if free, paused := e.d.SlotCounter()(op1, testProfile); free != 0 || paused {
+		t.Fatalf("the last open order is out: %d slots, paused %v", free, paused)
 	}
 }

@@ -3,6 +3,7 @@ package workerquota
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -468,5 +469,43 @@ func TestReadAheadBeforeARefusalIsNotUsed(t *testing.T) {
 	src.facts["w"] = Facts{FreezeCap: 20, FreezeOrders: 20}
 	if d := l.Admit(ctx, "w", "o1", 1, hold); d.OK || d.Reason != ReasonFreezeLimit {
 		t.Fatalf("after the refusal = %+v, want the new figure", d)
+	}
+}
+
+// Room bounds a Worker by a figure of the last seconds however many blocks passed, reads it again in
+// the background, and gives no bound on an old one.
+func TestRoomGoesByARecentFigureAndReadsItAgain(t *testing.T) {
+	now := time.Unix(1000, 0)
+	head := uint64(100)
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 20, FreezeOrders: 20}, "free": {}}}
+	l := New(src, Options{Refresh: 2 * time.Second, Now: func() time.Time { return now }, Head: func() uint64 { return head }})
+	room := func(op string, want uint32) {
+		t.Helper()
+		if got, paused := l.Room(op); got != want || paused {
+			t.Fatalf("room of %s = %d, %v, want %d", op, got, paused, want)
+		}
+	}
+	room("w", math.MaxUint32) // never read
+	l.Check(context.Background(), "w", "", 1)
+	l.Check(context.Background(), "free", "", 1)
+	room("w", 0)
+	room("free", math.MaxUint32)
+	now, head = now.Add(9*time.Second), head+MaxAgeBlocks+20
+	room("w", 0)
+	idle := func() bool { l.mu.Lock(); defer l.mu.Unlock(); return len(l.rereading) == 0 }
+	for deadline := time.Now().Add(5 * time.Second); !idle(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the background read does not end")
+		}
+	}
+	now = now.Add(9 * time.Second) // 18 s after the first read, 9 s after the background one
+	room("w", 0)
+	for !idle() {
+		time.Sleep(time.Millisecond)
+	}
+	now = now.Add(roomMaxAge + time.Second)
+	room("w", math.MaxUint32)
+	for !idle() {
+		time.Sleep(time.Millisecond)
 	}
 }

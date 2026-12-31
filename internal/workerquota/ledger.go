@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -175,6 +176,8 @@ type Ledger struct {
 	// refusedAt is when the chain last refused a record of a Worker. A figure read before that is
 	// read again; see Refused.
 	refusedAt map[string]time.Time
+	// rereading holds the Workers Room is reading again in the background.
+	rereading map[string]bool
 }
 
 // New returns a ledger reading from src. A nil src yields a ledger that admits everything.
@@ -191,7 +194,7 @@ func New(src Source, opts Options) *Ledger {
 	if opts.Head == nil {
 		opts.Head = func() uint64 { return 0 }
 	}
-	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}, refusedAt: map[string]time.Time{}}
+	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}, refusedAt: map[string]time.Time{}, rereading: map[string]bool{}}
 }
 
 // Admit decides whether the order orderKey of value may be offered to operator and, when it may,
@@ -274,6 +277,56 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 	}
 	d.OK = true
 	return d
+}
+
+const (
+	// roomMaxAge is how old a figure Room goes by may be. It is longer than the limit of Admit:
+	// statistics read only every few seconds must not show a limited Worker as free each time.
+	roomMaxAge = 10 * time.Second
+	// roomReadTimeout bounds one background read of Room.
+	roomReadTimeout = 5 * time.Second
+)
+
+// Room is how many more orders operator can be offered as far as the last figure held here tells:
+// 0 while the chain pauses it, what is left of its open orders during a freeze or review, and no
+// bound otherwise. It never waits for the chain, so it can count free slots of a new order. Without
+// a recent figure there is no bound: the walk reads one before it offers the order. A figure that
+// does bound the Worker is read again in the background, so the Worker counts again soon after the
+// chain lifts the limit, even when no order reaches it meanwhile.
+func (l *Ledger) Room(operator string) (free uint32, paused bool) {
+	if l == nil || l.src == nil {
+		return math.MaxUint32, false
+	}
+	now, height := l.opts.Now(), l.opts.Head()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c, ok := l.facts[operator]
+	if !ok || !c.known || c.unsupported || now.Before(l.unsupportedUntil) || !c.facts.Paused && c.facts.FreezeCap == 0 {
+		return math.MaxUint32, false
+	}
+	if !l.freshLocked(operator, c, now, height) && !l.rereading[operator] {
+		l.rereading[operator] = true
+		go l.reread(operator)
+	}
+	if now.Sub(c.at) > roomMaxAge {
+		return math.MaxUint32, false
+	}
+	if c.facts.Paused {
+		return 0, true
+	}
+	l.expireLocked(now)
+	_, local := l.localLocked(operator)
+	used := min(uint64(c.facts.FreezeOrders)+local, uint64(c.facts.FreezeCap))
+	return c.facts.FreezeCap - uint32(used), false
+}
+
+func (l *Ledger) reread(operator string) {
+	ctx, cancel := context.WithTimeout(context.Background(), roomReadTimeout)
+	defer cancel()
+	l.read(ctx, operator, l.opts.Now())
+	l.mu.Lock()
+	delete(l.rereading, operator)
+	l.mu.Unlock()
 }
 
 // Extend keeps the order's reservation until hold from now: the Worker accepted and the dispatch

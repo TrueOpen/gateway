@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,11 +18,20 @@ import (
 )
 
 type quotaSource struct {
+	mu    sync.Mutex // for set; tests that write facts directly do so before anything reads
 	facts map[string]workerquota.Facts
 	err   error
 }
 
+func (s *quotaSource) set(operator string, f workerquota.Facts) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.facts[operator] = f
+}
+
 func (s *quotaSource) WorkerQuota(_ context.Context, operator string) (workerquota.Facts, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.err != nil {
 		return workerquota.Facts{}, s.err
 	}

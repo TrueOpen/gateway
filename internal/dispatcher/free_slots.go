@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"encoding/hex"
 	"fmt"
+	"math"
 
 	taskv1 "github.com/TrueOpen/nexus/gen/trueopen/task/v1"
 	"github.com/TrueOpen/nexus/internal/dispatchdraw"
@@ -33,12 +34,21 @@ func (d *Dispatcher) localFree(operator string, leaf *taskv1.StandingHandraiseV1
 	return d.slots.free(operator, current, d.clock.Now())
 }
 
-// takeable accepts an order when some Worker the root offers a free slot of is neither paused nor
-// already dispatched to in full. pool narrows the Workers to the order's pool; nil when it was not
-// read yet. Call it after probeRoot and CheckRoster, which name the other missing conditions.
+// quotaRoom is how many more orders the last chain figure of operator leaves it: 0 while it is paused
+// or at the open order limit of its freeze or review.
+func (d *Dispatcher) quotaRoom(operator string) (free uint32, paused bool) {
+	if q, ok := d.cfg.Quota.(quotaRoom); ok && q != nil {
+		return q.Room(operator)
+	}
+	return math.MaxUint32, false
+}
+
+// takeable accepts an order when some Worker the root offers a free slot of is neither paused, nor
+// at its open order limit, nor already dispatched to in full. pool narrows the Workers to the order's
+// pool; nil when it was not read yet. Call it after probeRoot and CheckRoster, which name the other missing conditions.
 func (d *Dispatcher) takeable(root *handraise.IssuedRoot, o *taskv1.TaskOrderV3, head uint64, pool *dispatchdraw.Pool) error {
 	model := hex.EncodeToString(o.GetModelId())
-	var open, paused int
+	var open, paused, limited int
 	for _, leaf := range root.Leaves {
 		h := leaf.GetHandraise()
 		if !leaf.GetAdmitted() || !servesOrder(h, o) || h.GetFreeSlotCount() == 0 || h.GetExpiryHeight() < head {
@@ -55,18 +65,25 @@ func (d *Dispatcher) takeable(root *handraise.IssuedRoot, o *taskv1.TaskOrderV3,
 			paused++
 			continue
 		}
+		if room, stopped := d.quotaRoom(operator); stopped {
+			paused++
+			continue
+		} else if room == 0 {
+			limited++
+			continue
+		}
 		if d.localFree(operator, h) > 0 {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: model %x profile %d: root %d offers free slots of %d workers, dispatch to %d of them is paused by the chain "+
-		"and the slots of the other %d are taken",
-		dispatchdraw.ErrNoCapacity, o.GetModelId(), o.GetProfileVersion(), root.Root.GetRootHeight(), open, paused, open-paused)
+	return fmt.Errorf("%w: model %x profile %d: root %d offers free slots of %d workers, dispatch to %d of them is paused by the chain, "+
+		"%d have all the open orders their freeze or review allows and the slots of the other %d are taken",
+		dispatchdraw.ErrNoCapacity, o.GetModelId(), o.GetProfileVersion(), root.Root.GetRootHeight(), open, paused, limited, open-paused-limited)
 }
 
 // SlotCounter counts, for the public statistics, the slots Probe would accept a new order on: of a
-// member admitted in the latest root for the profile, 0 when the root shows none free or the chain
-// pauses it.
+// member admitted in the latest root for the profile, 0 when the root shows none free, the chain
+// pauses it or it is at its open order limit.
 func (d *Dispatcher) SlotCounter() dispatchdraw.SlotCounter {
 	root, ok := d.cfg.Handraises.LatestRoot()
 	if !ok {
@@ -83,10 +100,14 @@ func (d *Dispatcher) SlotCounter() dispatchdraw.SlotCounter {
 		if d.memberPaused(hex.EncodeToString(p.ModelID[:]), operator, head) {
 			return 0, true
 		}
+		room, paused := d.quotaRoom(operator)
+		if paused {
+			return 0, true
+		}
 		h := admitted[operator]
 		if h.GetFreeSlotCount() == 0 || !servesOrder(h, &taskv1.TaskOrderV3{ModelId: p.ModelID[:], ProfileVersion: p.Version}) {
 			return 0, false
 		}
-		return d.localFree(operator, h), false
+		return min(d.localFree(operator, h), room), false
 	}
 }
