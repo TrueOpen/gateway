@@ -20,6 +20,7 @@ import (
 	"github.com/TrueOpen/nexus/internal/billingcheck"
 	"github.com/TrueOpen/nexus/internal/buildersync"
 	"github.com/TrueOpen/nexus/internal/chaincli"
+	"github.com/TrueOpen/nexus/internal/collision"
 	"github.com/TrueOpen/nexus/internal/config"
 	"github.com/TrueOpen/nexus/internal/coordinator"
 	"github.com/TrueOpen/nexus/internal/dispatcher"
@@ -78,6 +79,9 @@ type orderDispatch struct {
 	// Liability caches ServiceBond and CortexNode liability facts per block for pre-dispatch
 	// filtering under stakeless admission; nil when HubChain cannot read liability params.
 	Liability *workerLiability
+	// Collisions judges NO_CAPACITY rejects against the chain's records; nil when the rule is off or
+	// the chain client cannot follow a Worker's records.
+	Collisions *collision.Tracker
 	// Takeovers takes over the sessions bound to other Builders that orders arrive for.
 	Takeovers *takeover.Manager
 	Attempts  *attempt.Book
@@ -360,13 +364,21 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 		od.Liability = newWorkerLiability(hubChain, lpReader, time.Now, od.chainHead)
 		liabilityFilter = od.Liability
 	}
+	var collisions dispatcher.Collisions
+	if follower, ok := deps.TaskChain.(chaincli.WorkerRecordFollower); ok && deps.Config.RejectCollisionWindowBlocks > 0 && deps.Direct.Registry != nil {
+		od.Collisions = collision.New(collision.Options{
+			Builder: deps.BuilderAddress, WindowBlocks: deps.Config.RejectCollisionWindowBlocks, Records: follower,
+			Outcome: deps.Direct.Registry.RecordOutcome, Metrics: deps.Metrics, Log: deps.Log,
+		})
+		collisions = od.Collisions
+	}
 	od.Dispatcher, err = dispatcher.New(dispatcher.Config{
 		ChainID: deps.ChainID, Builder: deps.BuilderAddress, Dispatch: deps.Config, InputChunkBytes: deps.InputChunkBytes,
 		Signer: deps.Signer, Store: deps.Store, Ledger: od.Ledger, Sessions: od.Sessions,
 		Streams: deps.Direct.Streams, Handraises: deps.Direct.Registry, Drawer: deps.Direct.Drawer, Keys: od.Gate, CheckOrders: deps.CheckOrders,
 		Inputs: storedInputs{deps.Inputs}, Recorder: od.Recorder, Observer: deps.Observer, Attempts: deps.Attempts, Evidence: od.Evidence,
 		Sync: od.Sync, Metrics: deps.Metrics, Draining: od.draining, Log: deps.Log,
-		Quota: dispatcherQuota, Pricing: pricing, BondFloor: bondFloor, BondMultiple: workerBondMultiple(deps, od), Liability: liabilityFilter,
+		Quota: dispatcherQuota, Pricing: pricing, BondFloor: bondFloor, BondMultiple: workerBondMultiple(deps, od), Liability: liabilityFilter, Collisions: collisions,
 		Estimator: dispatcherEstimator, BillingDemoter: billingDemoter,
 		Preread: prereadOffer(od, deps.Keys.Resolver),
 	}, params.walk)
@@ -524,6 +536,9 @@ func (od *orderDispatch) Stop(ctx context.Context) error {
 		od.wg.Wait()
 	}
 	err := od.Dispatcher.Stop(ctx)
+	if od.Collisions != nil {
+		od.Collisions.Close()
+	}
 	if stopErr := od.Recorder.Stop(ctx); err == nil {
 		err = stopErr
 	}

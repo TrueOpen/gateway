@@ -217,6 +217,12 @@ dispatch:
   gpu_reject_rate_suspension_blocks: 720
   # Fewest tickets inside the window before a reject rate can suspend a Worker.
   gpu_reject_rate_min_samples: 10
+  # A NO_CAPACITY reject is left out of the rate when the chain recorded another Builder's order to
+  # the same Worker within this many blocks of it, either way: that order took the slot. One order
+  # accounts for one reject. A reject the chain cannot be read for is not counted. It must cover
+  # handraise_heartbeat_ms plus the time from an accept to its record: 110 blocks are 30 s at
+  # 0.2746 s a block. 0 counts every such reject at once.
+  reject_collision_window_blocks: 110
   # Weight rule 2 hard-block fallback (on-chain 7-day reject rate in a bucket, parts per million).
   # A Worker exceeding gpu_hard_block_reject_rate_ppm with at least gpu_hard_block_min_samples
   # dispatched attempts is marked REJECT_RATE only when at least gpu_hard_block_min_candidates

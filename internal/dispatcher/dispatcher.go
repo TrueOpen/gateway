@@ -214,6 +214,12 @@ type Handraises interface {
 	RecordOutcome(operator string, height uint64, rejected bool) error
 }
 
+// Collisions tells a Worker another Builder had just filled from one that refuses work it has room
+// for (collision.Tracker). It feeds Handraises.RecordOutcome itself, later.
+type Collisions interface {
+	Rejected(operator string, height uint64)
+}
+
 // Drawer draws an order's randomness and complete pool order (dispatchdraw.Drawer).
 type Drawer interface {
 	// EpochOf resolves the epoch of an order's earliest_submit_height; an epoch that cannot
@@ -402,6 +408,9 @@ type Config struct {
 	// BillingDemoter optionally applies C6 §3.3 off-chain Worker billing-anomaly priority demotion
 	// and dispatch pause when Dispatch.BillingDemotion.Enabled is true; nil or disabled does nothing.
 	BillingDemoter BillingDemoter
+	// Collisions judges the NO_CAPACITY rejects of Workers this Builder took to have a free slot
+	// before they enter the reject rate; nil counts them at once.
+	Collisions Collisions
 	// Metrics takes the stage timings, skips and Worker outcomes of the walk; nil keeps none.
 	Metrics *opsmetrics.Registry
 	// Draining reports the operator's drain: no new order is taken and no ticket issued,

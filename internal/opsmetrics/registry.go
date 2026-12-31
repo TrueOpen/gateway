@@ -73,6 +73,11 @@ const (
 	// read) charged to their operator's reject rate because another Worker accepted the order:
 	// "uncorroborated".
 	CounterInputRefusalsCharged = "input_refusals_charged"
+	// CounterRejectCollisions counts how the NO_CAPACITY rejects of Workers that showed a free slot
+	// were judged: "collision" (the chain recorded another Builder's order to the Worker then),
+	// "counted" (it did not), "unread" (the chain could not be read) and "over_limit" (too many
+	// waited); the last two enter no reject rate.
+	CounterRejectCollisions = "reject_collisions"
 	// CounterBillingChecks counts D5/C6 async off-chain billing verification outcomes:
 	// "verified", "pending_suspected_mismatch", "pending_rule_uncovered".
 	CounterBillingChecks = "billing_checks"

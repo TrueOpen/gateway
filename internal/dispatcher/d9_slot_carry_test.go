@@ -177,3 +177,33 @@ func TestSlotBookCountsAcceptsWhileTheHandraiseWasHeld(t *testing.T) {
 		t.Fatalf("free = %d, want the 1 the newer handraise advertises", f)
 	}
 }
+
+type collisionCalls []string
+
+func (c *collisionCalls) Rejected(operator string, _ uint64) { *c = append(*c, operator) }
+
+// A NO_CAPACITY reject of a Worker this Builder takes to have a free slot may be another Builder's
+// doing: it goes to the collision tracker and enters the reject rate from there, not at once. Every
+// other reject still counts at once.
+func TestNoCapacityWithAFreeSlotIsJudgedBeforeItCounts(t *testing.T) {
+	for _, reason := range []taskv1.DispatchRejectReasonV1{
+		taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_NO_CAPACITY,
+		taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_INVALID_TICKET,
+	} {
+		e := newEnv(t)
+		var judged collisionCalls
+		e.d.cfg.Collisions = &judged
+		e.handraises.setRoot(0xd1, 1, op1, op3, op7)
+		e.dispatch(e.order(e.session(0xa1, 0), 0, 1))
+		e.rejectReason = reason
+		op := e.reject()
+		counted := false
+		for _, c := range e.handraises.outcomeCalls() {
+			counted = counted || c.operator == op && c.rejected
+		}
+		noCapacity := reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_NO_CAPACITY
+		if counted == noCapacity || (len(judged) == 1) != noCapacity {
+			t.Fatalf("%v of %s: counted at once %v, judged %v", reason, op, counted, judged)
+		}
+	}
+}
