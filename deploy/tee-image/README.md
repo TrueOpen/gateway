@@ -14,7 +14,10 @@ environment also go into the image; the build prints them.
 `<out-dir>/image.json` is the manifest a verifier needs, `disk.raw` the disk to import. A network directory holds:
 
 - `network.json`: the chain nodes under `nodes`, each with host and TLS key hash, and under `tunnels` the loopback ports that
-  lead to them. To replace a node, change its one entry and build a new image. The nodes are measured, because whoever chooses
+  lead to them. To replace a node, change its one entry and build a new image. A host may be a name: then a node that keeps its
+  TLS key can move to another address without a new image. Whoever controls the name can cut the connection, not fake the node.
+  If the name fails or is slow, teeinit also tries the IP where it last saw the pinned key; it forgets this IP at a restart.
+  When a node moves, stop the old machine and delete the key there before changing the name. The nodes are measured, because whoever chooses
   the chain node can show the gateway an invented chain. A tunnel leads to one node. For several nodes list several tunnels
   and enter their `listen` addresses in the nexus configuration under `chain.backups`: nexus changes nodes only after comparing
   heights. nexus needs the gRPC and the CometBFT RPC endpoint (transaction indexing on) of each node, both with a pinned TLS key.
@@ -173,7 +176,7 @@ The chain nodes, with their addresses and TLS keys, are part of the measured ima
 changes which of them comes first. Give the gateways of one network different first nodes, so that one slow node does not make all
 of them switch at once:
 
-    gcloud compute instances add-metadata <vm> '--metadata=^;^trueopen-chain-nodes=backup-1,backup-3,primary,backup-2'
+    gcloud compute instances add-metadata <vm> '--metadata=^;^trueopen-chain-nodes=query-2,query-3,query-1'
 
 - It must name every node of the image exactly once. Without the attribute, or with any other value, the order of the image stays
   and the gateway starts normally.

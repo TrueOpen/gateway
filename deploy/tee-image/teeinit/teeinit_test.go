@@ -200,6 +200,11 @@ func TestStateRoundTripAndDamage(t *testing.T) {
 // tlsEcho answers every connection with its name.
 func tlsEcho(t *testing.T, name string) remote {
 	t.Helper()
+	return tlsEchoAt(t, name, "127.0.0.1:0")
+}
+
+func tlsEchoAt(t *testing.T, name, addr string) remote {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +218,7 @@ func tlsEcho(t *testing.T, name string) remote {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{NextProtos: []string{"h2"}, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	l, err := tls.Listen("tcp", addr, &tls.Config{NextProtos: []string{"h2"}, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +261,85 @@ func TestTunnelOnlyReachesPinnedNodes(t *testing.T) {
 	}
 	if got := read(fake); got != "" {
 		t.Fatalf("node with another key was accepted: %q", got)
+	}
+}
+
+// The name service is one thing all nodes depend on. When it fails or gives a wrong address, the
+// tunnel uses the IP where it last saw the pinned key, and still accepts no other key there.
+func TestTunnelRemembersWhereTheNodeWas(t *testing.T) {
+	dial := func(r remote) (string, time.Duration) {
+		start := time.Now()
+		c, err := dialNode(r, []string{"h2"})
+		took := time.Since(start)
+		if err != nil {
+			return "", took
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		got, _ := io.ReadAll(c)
+		return string(got), took
+	}
+	// localhost resolves to 127.0.0.1; 127.0.0.2 with the same port plays the place where the node was.
+	at := func(host string, r remote) remote {
+		_, port, _ := net.SplitHostPort(r.Addr)
+		return remote{Addr: net.JoinHostPort(host, port), SPKISHA256: r.SPKISHA256}
+	}
+	old := func(r remote) string { _, port, _ := net.SplitHostPort(r.Addr); return "127.0.0.2:" + port }
+
+	node := tlsEcho(t, "genuine")
+	named := at("localhost", node)
+	if got, _ := dial(named); got != "genuine" {
+		t.Fatalf("by name: %q", got)
+	}
+	if ip, _ := provenIPs.Load(named.nodeKey()); ip != "127.0.0.1" {
+		t.Fatalf("remembered %v", ip)
+	}
+
+	gone := at("node.invalid", node)
+	if got, _ := dial(gone); got != "" {
+		t.Fatalf("unknown name without a proven IP: %q", got)
+	}
+	provenIPs.Store(gone.nodeKey(), "127.0.0.1")
+	if got, _ := dial(gone); got != "genuine" {
+		t.Fatalf("name does not resolve: %q", got)
+	}
+
+	fake := tlsEcho(t, "fake")
+	fake = at("node.invalid", remote{Addr: fake.Addr, SPKISHA256: node.SPKISHA256})
+	if got, _ := dial(fake); got != "" {
+		t.Fatalf("another key at the proven IP was accepted: %q", got)
+	}
+
+	// The name leads to a machine with another key.
+	wrong := tlsEcho(t, "wrong")
+	was := tlsEchoAt(t, "was here", old(wrong))
+	moved := at("localhost", remote{Addr: wrong.Addr, SPKISHA256: was.SPKISHA256})
+	provenIPs.Store(moved.nodeKey(), "127.0.0.2")
+	if got, _ := dial(moved); got != "was here" {
+		t.Fatalf("name leads to another key: %q", got)
+	}
+
+	// The name leads to a machine that takes the connection and says nothing.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	was = tlsEchoAt(t, "was here", old(remote{Addr: silent.Addr().String()}))
+	moved = at("localhost", remote{Addr: silent.Addr().String(), SPKISHA256: was.SPKISHA256})
+	provenIPs.Store(moved.nodeKey(), "127.0.0.2")
+	if got, took := dial(moved); got != "was here" || took > 1400*time.Millisecond {
+		t.Fatalf("name leads to a silent machine: %q after %s", got, took)
+	}
+
+	// The node has moved and the machine it left is off: the name wins, and the new IP is remembered.
+	moved = at("localhost", node)
+	provenIPs.Store(moved.nodeKey(), "127.0.0.2")
+	if got, _ := dial(moved); got != "genuine" {
+		t.Fatalf("after a move: %q", got)
+	}
+	if ip, _ := provenIPs.Load(moved.nodeKey()); ip != "127.0.0.1" {
+		t.Fatalf("after a move remembered %v", ip)
 	}
 }
 

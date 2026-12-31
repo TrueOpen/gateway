@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -128,7 +129,7 @@ func (t *tunnel) serve(l net.Listener) {
 
 func (t *tunnel) handle(local net.Conn) {
 	defer local.Close()
-	up, err := dialPinned(t.remote, t.ALPN)
+	up, err := dialNode(t.remote, t.ALPN)
 	if err != nil {
 		// nexus retries at once and forever; say it once a minute.
 		n, now, last := t.failures.Add(1), time.Now().Unix(), t.reported.Load()
@@ -155,8 +156,94 @@ func (t *tunnel) handle(local net.Conn) {
 	}
 }
 
-// dialPinned accepts exactly the pinned key, whatever certificate carries it.
-func dialPinned(r remote, alpn []string) (*tls.Conn, error) {
+// provenIPs holds, for each node named by host name, the IP at which the name last led to the pinned
+// key. All nodes are found through one name service: without this, its failure would cut the gateway
+// off from every node at once.
+var provenIPs sync.Map // remote.nodeKey() -> string
+
+// nodeKey is the same for all ports of a node.
+func (r remote) nodeKey() string {
+	host, _, _ := net.SplitHostPort(r.Addr)
+	return host + " " + r.SPKISHA256
+}
+
+// provenHeadStart is what the name gets before the proven IP is tried as well. Both together must
+// stay below the 1.5 seconds nexus gives a height probe.
+const provenHeadStart = 500 * time.Millisecond
+
+// dialNode connects by the address in the image. If that is a name and it fails or is slow, the
+// proven IP is tried too, and the first connection wins. Either one must show the pinned key.
+func dialNode(r remote, alpn []string) (*tls.Conn, error) {
+	host, port, err := net.SplitHostPort(r.Addr)
+	if err != nil {
+		return nil, err
+	}
+	if net.ParseIP(host) != nil {
+		return dialPinned(r, r.Addr, alpn)
+	}
+	byName := func() (*tls.Conn, error) {
+		c, err := dialPinned(r, r.Addr, alpn)
+		if err != nil {
+			return nil, err
+		}
+		if ip, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
+			provenIPs.Store(r.nodeKey(), ip)
+		}
+		return c, nil
+	}
+	proven, ok := provenIPs.Load(r.nodeKey())
+	if !ok {
+		return byName()
+	}
+
+	type result struct {
+		c   *tls.Conn
+		err error
+	}
+	named, direct := make(chan result, 1), make(chan result, 1)
+	go func() { c, err := byName(); named <- result{c, err} }()
+	var nameErr error
+	select {
+	case res := <-named:
+		if res.err == nil {
+			return res.c, nil
+		}
+		nameErr, named = res.err, nil
+	case <-time.After(provenHeadStart):
+	}
+	addr := net.JoinHostPort(proven.(string), port)
+	go func() { c, err := dialPinned(r, addr, alpn); direct <- result{c, err} }()
+	closeLate := func(late chan result) {
+		if late != nil {
+			go func() {
+				if res := <-late; res.c != nil {
+					res.c.Close()
+				}
+			}()
+		}
+	}
+	var directErr error
+	for named != nil || direct != nil {
+		select {
+		case res := <-named:
+			if res.err == nil {
+				closeLate(direct)
+				return res.c, nil
+			}
+			nameErr, named = res.err, nil
+		case res := <-direct:
+			if res.err == nil {
+				closeLate(named)
+				return res.c, nil
+			}
+			directErr, direct = res.err, nil
+		}
+	}
+	return nil, fmt.Errorf("%w; at its last proven IP: %w", nameErr, directErr)
+}
+
+// dialPinned connects to addr and accepts exactly the pinned key, whatever certificate carries it.
+func dialPinned(r remote, addr string, alpn []string) (*tls.Conn, error) {
 	host, _, _ := net.SplitHostPort(r.Addr)
 	d := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second},
@@ -170,7 +257,7 @@ func dialPinned(r remote, alpn []string) (*tls.Conn, error) {
 			},
 		},
 	}
-	c, err := d.Dial("tcp", r.Addr)
+	c, err := d.Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
