@@ -49,6 +49,10 @@ type DispatchConfig struct {
 	// GPURejectRateMinSamples is the fewest tickets inside the measuring window before a reject
 	// rate can suspend a Worker, so one early reject is not a 100% rate.
 	GPURejectRateMinSamples uint64 `yaml:"gpu_reject_rate_min_samples"`
+	// RejectCollisionWindowBlocks is how far apart, either way, a NO_CAPACITY reject and the chain's
+	// record of another Builder's order to the same Worker may be for the reject to be a collision
+	// instead of a reject (weight rule 1, package collision). 0 counts every such reject at once.
+	RejectCollisionWindowBlocks uint64 `yaml:"reject_collision_window_blocks"`
 	// GPUHardBlockRejectRatePPM, GPUHardBlockMinSamples and GPUHardBlockMinCandidates govern the
 	// hard-block fallback used under weight rule 2: a Worker whose 7-day on-chain reject rate in a
 	// bucket exceeds GPUHardBlockRejectRatePPM (in parts per million, 0 disables) with at least
@@ -347,6 +351,13 @@ func (c DispatchConfig) InlineBacklogTotal() uint64 {
 	return c.InlineBacklogMaxBytesTotal
 }
 
+// defaultRejectCollisionWindowBlocks is 30 seconds at the fastest pace measured, 0.2746 s a block
+// (30 / 0.2746 = 109.3); a slower chain makes the window longer, never shorter. The 30 seconds cover
+// the two delays that can separate a reject from the record of the order that caused it, 25.6 s at
+// their worst: a Worker's handraise may be a heartbeat old (handraise_heartbeat_ms, 10 s), and the
+// slowest of 948 orders took 15.6 s from its accept to its record on chain (99% took under 4.7 s).
+const defaultRejectCollisionWindowBlocks = 110
+
 func defaultDispatch() DispatchConfig {
 	return DispatchConfig{
 		HandraiseHeartbeatMs:         10000,
@@ -363,6 +374,7 @@ func defaultDispatch() DispatchConfig {
 		GPURejectRateThreshold:        0.5,
 		GPURejectRateSuspensionBlocks: 720,
 		GPURejectRateMinSamples:       10,
+		RejectCollisionWindowBlocks:   defaultRejectCollisionWindowBlocks,
 		GPUHardBlockRejectRatePPM:     500_000,
 		GPUHardBlockMinSamples:        20,
 		GPUHardBlockMinCandidates:     10,
@@ -579,6 +591,8 @@ func (c DispatchConfig) Validate() error {
 		return fmt.Errorf("dispatch builder_rtt_admit_ms must not exceed %d", maxBuilderRTTAdmitMs)
 	case c.GPURejectRateSuspensionBlocks > maxDispatchWindowBlocks:
 		return fmt.Errorf("dispatch gpu_reject_rate_suspension_blocks must not exceed %d", maxDispatchWindowBlocks)
+	case c.RejectCollisionWindowBlocks > maxDispatchWindowBlocks:
+		return fmt.Errorf("dispatch reject_collision_window_blocks must not exceed %d", maxDispatchWindowBlocks)
 	case c.GPURejectRateMinSamples == 0 || c.GPURejectRateMinSamples > maxRejectRateMinSamples:
 		return fmt.Errorf("dispatch gpu_reject_rate_min_samples must be between 1 and %d", maxRejectRateMinSamples)
 	case c.HandraiseIssuedHeightToleranceBlocks > maxIssuedHeightTolerance:
@@ -717,6 +731,7 @@ func applyDispatchEnv(c *DispatchConfig) {
 	c.GPURejectRateThreshold = envFloat64("NEXUS_DISPATCH_GPU_REJECT_RATE_THRESHOLD", c.GPURejectRateThreshold)
 	c.GPURejectRateSuspensionBlocks = envUint64("NEXUS_DISPATCH_GPU_REJECT_RATE_SUSPENSION_BLOCKS", c.GPURejectRateSuspensionBlocks)
 	c.GPURejectRateMinSamples = envUint64("NEXUS_DISPATCH_GPU_REJECT_RATE_MIN_SAMPLES", c.GPURejectRateMinSamples)
+	c.RejectCollisionWindowBlocks = envUint64("NEXUS_DISPATCH_REJECT_COLLISION_WINDOW_BLOCKS", c.RejectCollisionWindowBlocks)
 	c.GPUHardBlockRejectRatePPM = envUint32Clamped("NEXUS_DISPATCH_GPU_HARD_BLOCK_REJECT_RATE_PPM", c.GPUHardBlockRejectRatePPM)
 	c.GPUHardBlockMinSamples = envUint32Clamped("NEXUS_DISPATCH_GPU_HARD_BLOCK_MIN_SAMPLES", c.GPUHardBlockMinSamples)
 	c.GPUHardBlockMinCandidates = envUint32Clamped("NEXUS_DISPATCH_GPU_HARD_BLOCK_MIN_CANDIDATES", c.GPUHardBlockMinCandidates)

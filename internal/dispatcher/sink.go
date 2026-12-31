@@ -366,6 +366,12 @@ func (d *Dispatcher) HandleDispatchReject(ctx context.Context, from dispatchstre
 		// Not a ticket the reject rate is measured on: the order asks for more than every Worker
 		// is expected to serve, so refusing it says nothing about the Worker.
 		d.cfg.Metrics.WorkerOutcome(a.Operator, a.Tier, opsmetrics.OutcomeRejectedOverExemptBudget)
+	} else if reason == taskv1.DispatchRejectReasonV1_DISPATCH_REJECT_REASON_V1_NO_CAPACITY && outcome == opsmetrics.OutcomeRejected &&
+		d.cfg.Collisions != nil && !st.weightRule2() {
+		// Another Builder may have just taken the slot: the reject enters the rate once the chain shows
+		// whether one did.
+		d.cfg.Metrics.WorkerOutcome(a.Operator, a.Tier, outcome)
+		d.cfg.Collisions.Rejected(a.Operator, d.cfg.Sessions.Head())
 	} else {
 		d.recordOutcome(o, a, outcome)
 	}
