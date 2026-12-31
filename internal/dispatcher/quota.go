@@ -44,6 +44,12 @@ type quotaRefusals interface {
 	Refused(operator string)
 }
 
+// quotaRoom is implemented by workerquota.Ledger: the orders a Worker can still be offered as far as
+// the figure held here tells, without a chain read.
+type quotaRoom interface {
+	Room(operator string) (free uint32, paused bool)
+}
+
 type trackedQuotaTask struct {
 	key              string
 	orderKey         string

@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -175,6 +176,10 @@ type Ledger struct {
 	// refusedAt is when the chain last refused a record of a Worker. A figure read before that is
 	// read again; see Refused.
 	refusedAt map[string]time.Time
+	// rereads is the state of the background reads of the Workers a figure limits; see RunLimited.
+	rereads map[string]*reread
+	// reading is the number of those reads under way.
+	reading int
 }
 
 // New returns a ledger reading from src. A nil src yields a ledger that admits everything.
@@ -191,7 +196,7 @@ func New(src Source, opts Options) *Ledger {
 	if opts.Head == nil {
 		opts.Head = func() uint64 { return 0 }
 	}
-	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}, refusedAt: map[string]time.Time{}}
+	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}, refusedAt: map[string]time.Time{}, rereads: map[string]*reread{}}
 }
 
 // Admit decides whether the order orderKey of value may be offered to operator and, when it may,
@@ -274,6 +279,142 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 	}
 	d.OK = true
 	return d
+}
+
+const (
+	// roomMaxAge is how old a figure Room goes by may be. It is longer than the limit of Admit: the
+	// background reads come only every few seconds.
+	roomMaxAge = 10 * time.Second
+
+	// rereadTick is the least time between two background reads, over all Workers: at most two a
+	// second. rereadMax bounds the reads under way, for a chain node that answers slowly.
+	rereadTick = 500 * time.Millisecond
+	rereadMax  = 2
+	// rereadEvery is how old the figure of a limited Worker gets before it is read again.
+	rereadEvery = 4 * time.Second
+	// A failed read is tried again after rereadRetry, then after twice as long each time up to
+	// rereadRetryMax.
+	rereadRetry    = 2 * time.Second
+	rereadRetryMax = 30 * time.Second
+	rereadTimeout  = 5 * time.Second
+)
+
+// reread is the state of the background reads of one Worker.
+type reread struct {
+	running bool
+	failed  uint
+	next    time.Time // not before this
+}
+
+// Room is how many more orders operator can be offered as far as the last figure held here tells:
+// 0 while the chain pauses it, what is left of its open orders during a freeze or review, and no
+// bound otherwise. It never reads the chain nor causes a read, however often it is asked: it counts
+// the free slots of a new order and of the public statistics. Without a recent figure there is no
+// bound: the walk reads one before it offers the order. RunLimited keeps the figures recent.
+func (l *Ledger) Room(operator string) (free uint32, paused bool) {
+	if l == nil || l.src == nil {
+		return math.MaxUint32, false
+	}
+	now := l.opts.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.facts[operator]
+	if !l.limitsLocked(c, now) || now.Sub(c.at) > roomMaxAge {
+		return math.MaxUint32, false
+	}
+	if c.facts.Paused {
+		return 0, true
+	}
+	l.expireLocked(now)
+	_, local := l.localLocked(operator)
+	used := min(uint64(c.facts.FreezeOrders)+local, uint64(c.facts.FreezeCap))
+	return c.facts.FreezeCap - uint32(used), false
+}
+
+// limitsLocked reports whether the figure c, of whatever age, limits the orders of its Worker.
+func (l *Ledger) limitsLocked(c cached, now time.Time) bool {
+	return c.known && !c.unsupported && !now.Before(l.unsupportedUntil) && (c.facts.Paused || c.facts.FreezeCap != 0)
+}
+
+// RunLimited reads the figures of the limited Workers again until ctx ends, so a Worker counts again
+// soon after the chain lifts its limit, even when no order reaches it meanwhile. With more limited
+// Workers than the rate covers within roomMaxAge, Room gives the rest no bound part of the time.
+func (l *Ledger) RunLimited(ctx context.Context) {
+	if l == nil || l.src == nil {
+		return
+	}
+	ticker := time.NewTicker(rereadTick)
+	defer ticker.Stop()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if operator, ok := l.nextReread(); ok {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					l.reread(ctx, operator)
+				}()
+			}
+		}
+	}
+}
+
+// nextReread takes the limited Worker whose figure is the oldest of those due to be read again.
+func (l *Ledger) nextReread() (operator string, ok bool) {
+	now := l.opts.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for op := range l.rereads {
+		if !l.rereads[op].running && !l.limitsLocked(l.facts[op], now) {
+			delete(l.rereads, op)
+		}
+	}
+	if l.reading >= rereadMax {
+		return "", false
+	}
+	var oldest time.Time
+	for op, c := range l.facts {
+		if !l.limitsLocked(c, now) || now.Sub(c.at) < rereadEvery || ok && !c.at.Before(oldest) {
+			continue
+		}
+		if r := l.rereads[op]; r != nil && (r.running || now.Before(r.next)) {
+			continue
+		}
+		operator, oldest, ok = op, c.at, true
+	}
+	if !ok {
+		return "", false
+	}
+	if l.rereads[operator] == nil {
+		l.rereads[operator] = &reread{}
+	}
+	l.rereads[operator].running = true
+	l.reading++
+	return operator, true
+}
+
+func (l *Ledger) reread(ctx context.Context, operator string) {
+	ctx, cancel := context.WithTimeout(ctx, rereadTimeout)
+	defer cancel()
+	l.mu.Lock()
+	before := l.facts[operator].at
+	l.mu.Unlock()
+	l.read(ctx, operator, l.opts.Now())
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reading--
+	r := l.rereads[operator]
+	r.running = false
+	if l.facts[operator].at.After(before) {
+		r.failed, r.next = 0, time.Time{}
+		return
+	}
+	r.next = l.opts.Now().Add(min(rereadRetry<<min(r.failed, 8), rereadRetryMax))
+	r.failed++
 }
 
 // Extend keeps the order's reservation until hold from now: the Worker accepted and the dispatch

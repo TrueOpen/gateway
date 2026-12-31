@@ -469,6 +469,13 @@ func (od *orderDispatch) Start(ctx context.Context) error {
 	}
 	refreshCtx, cancel := context.WithCancel(context.Background())
 	od.cancel = cancel
+	if od.Quota != nil {
+		od.wg.Add(1)
+		go func() {
+			defer od.wg.Done()
+			od.Quota.RunLimited(refreshCtx)
+		}()
+	}
 	od.wg.Add(1)
 	go func() {
 		defer od.wg.Done()

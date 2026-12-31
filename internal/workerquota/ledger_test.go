@@ -3,6 +3,8 @@ package workerquota
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -468,5 +470,170 @@ func TestReadAheadBeforeARefusalIsNotUsed(t *testing.T) {
 	src.facts["w"] = Facts{FreezeCap: 20, FreezeOrders: 20}
 	if d := l.Admit(ctx, "w", "o1", 1, hold); d.OK || d.Reason != ReasonFreezeLimit {
 		t.Fatalf("after the refusal = %+v, want the new figure", d)
+	}
+}
+
+// limitedLedger holds n Workers at their open order limit, each read once, and one free Worker.
+func limitedLedger(t *testing.T, src *fakeSource, c *clock, n int) *Ledger {
+	t.Helper()
+	src.facts = map[string]Facts{"free": {}}
+	l := New(src, Options{Refresh: 2 * time.Second, Now: c.now})
+	l.Check(context.Background(), "free", "", 1)
+	for i := range n {
+		op := fmt.Sprintf("w%02d", i)
+		src.facts[op] = Facts{FreezeCap: 20, FreezeOrders: 20}
+		l.Check(context.Background(), op, "", 1)
+	}
+	src.calls = 0
+	return l
+}
+
+// tick does what RunLimited does each rereadTick, waiting for the read.
+func tick(l *Ledger) {
+	if op, ok := l.nextReread(); ok {
+		l.reread(context.Background(), op)
+	}
+}
+
+// Room goes by a figure of the last seconds however many blocks passed, gives no bound without one,
+// and never reads the chain.
+func TestRoomGoesByARecentFigureOnly(t *testing.T) {
+	c, head := newClock(), uint64(100)
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 20, FreezeOrders: 20}, "p": {Paused: true}, "free": {}}}
+	l := New(src, Options{Refresh: 2 * time.Second, Now: c.now, Head: func() uint64 { return head }})
+	want := func(op string, free uint32, paused bool) {
+		t.Helper()
+		if f, p := l.Room(op); f != free || p != paused {
+			t.Fatalf("room of %s = %d, %v, want %d, %v", op, f, p, free, paused)
+		}
+	}
+	want("w", math.MaxUint32, false) // never read
+	for _, op := range []string{"w", "p", "free"} {
+		l.Check(context.Background(), op, "", 1)
+	}
+	src.calls = 0
+	c.add(roomMaxAge)
+	head += MaxAgeBlocks + 20
+	for range 1000 {
+		want("w", 0, false)
+		want("p", 0, true)
+		want("free", math.MaxUint32, false)
+	}
+	c.add(time.Second)
+	for range 1000 {
+		want("w", math.MaxUint32, false)
+		want("p", math.MaxUint32, false)
+	}
+	if src.calls != 0 {
+		t.Fatalf("Room read the chain %d times", src.calls)
+	}
+}
+
+// The figure of a limited Worker is kept recent, one of a Worker without a limit is not read, and
+// the reads end when the limit is lifted.
+func TestLimitedWorkersAreReadAgain(t *testing.T) {
+	c, src := newClock(), &fakeSource{}
+	l := limitedLedger(t, src, c, 1)
+	for range 120 { // a minute
+		c.add(rereadTick)
+		tick(l)
+		if free, _ := l.Room("w00"); free != 0 {
+			t.Fatalf("room %d while the limit stands", free)
+		}
+	}
+	if src.calls != int(time.Minute/rereadEvery) {
+		t.Fatalf("%d reads in a minute", src.calls)
+	}
+	src.facts["w00"] = Facts{}
+	for range int(rereadEvery / rereadTick) {
+		c.add(rereadTick)
+		tick(l)
+	}
+	if free, _ := l.Room("w00"); free != math.MaxUint32 {
+		t.Fatalf("room %d after the limit was lifted", free)
+	}
+	src.calls = 0
+	for range 120 {
+		c.add(rereadTick)
+		tick(l)
+	}
+	if src.calls != 0 || len(l.rereads) != 0 {
+		t.Fatalf("%d reads, %d states without a limited Worker", src.calls, len(l.rereads))
+	}
+}
+
+// A chain that answers with errors at once is asked again after 2, 4, 8, 16, then every 30 seconds,
+// however often the free slots are counted meanwhile.
+func TestFailedRereadsBackOff(t *testing.T) {
+	c, src := newClock(), &fakeSource{}
+	l := limitedLedger(t, src, c, 1)
+	src.err = errors.New("behind")
+	begin := c.t
+	var at []time.Duration
+	for range 240 { // two minutes
+		c.add(rereadTick)
+		for range 50 {
+			l.Room("w00")
+		}
+		n := src.calls
+		if tick(l); src.calls != n {
+			at = append(at, c.t.Sub(begin))
+		}
+	}
+	want := []time.Duration{4 * time.Second, 6 * time.Second, 10 * time.Second, 18 * time.Second, 34 * time.Second, 64 * time.Second, 94 * time.Second}
+	if !slices.Equal(at, want) {
+		t.Fatalf("reads at %v, want %v", at, want)
+	}
+	src.err = nil
+	c.add(rereadRetryMax)
+	if tick(l); l.rereads["w00"].failed != 0 {
+		t.Fatal("the wait stays long after an answer")
+	}
+}
+
+// However many Workers are limited, one read starts per tick, the oldest figure first, and no more
+// than rereadMax wait for an answer.
+func TestRereadsAreBoundedOverAllWorkers(t *testing.T) {
+	c, src := newClock(), &fakeSource{}
+	l := limitedLedger(t, src, c, 50)
+	c.add(rereadEvery)
+	seen := map[string]bool{}
+	for range 50 {
+		c.add(rereadTick)
+		op, ok := l.nextReread()
+		if !ok || seen[op] {
+			t.Fatalf("next %q, %v after %d Workers", op, ok, len(seen))
+		}
+		seen[op] = true
+		l.reread(context.Background(), op)
+	}
+	if src.calls != 50 {
+		t.Fatalf("%d reads in 50 ticks", src.calls)
+	}
+	c.add(rereadEvery)
+	for i := range rereadMax + 3 {
+		if _, ok := l.nextReread(); ok != (i < rereadMax) {
+			t.Fatalf("read %d started: %v", i, ok)
+		}
+	}
+}
+
+func TestRunLimitedReadsAndEnds(t *testing.T) {
+	c, src := newClock(), &fakeSource{}
+	l := limitedLedger(t, src, c, 1)
+	read := make(chan struct{}, 8)
+	src.onCall = func() { read <- struct{}{} }
+	c.add(rereadEvery)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { l.RunLimited(ctx); close(done) }()
+	for _, ch := range []chan struct{}{read, done} {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatal("RunLimited does not read or does not end")
+		}
+		cancel()
 	}
 }
