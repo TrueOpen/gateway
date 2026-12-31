@@ -819,7 +819,9 @@ func (d *Dispatcher) sessionWindows(ctx context.Context, sessionID string) *disp
 // pool (exhaustedRetry) or followed a later walk rule than its own (earlierWalkRefused), the
 // latest handraise root holds no admitted, unexpired handraise with a free slot for the order's
 // profile, or, when an earlier order of the epoch already read the order's pool, no such
-// handraise is a pool member's (the roster would be empty). The pool is not read for a new
+// handraise is a pool member's (the roster would be empty), or the chain pauses dispatch to every
+// Worker that could take it, or this Builder already dispatched to all their free slots
+// (takeable). The pool is not read for a new
 // sequence: building it reads every snapshot member from the chain. The walk decides the rest.
 func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if d.draining() {
@@ -876,10 +878,15 @@ func (d *Dispatcher) Probe(ctx context.Context, o types.Order) error {
 	if len(model) != 32 || d.isCheckOrder(signed.GetOrder()) {
 		return nil
 	}
-	if pool, ok := d.cfg.Drawer.CachedPool(epoch, dispatchdraw.Profile{ModelID: [32]byte(model), Version: signed.GetOrder().GetProfileVersion()}); ok {
-		return dispatchdraw.CheckRoster(root, pool, head)
+	pool, ok := d.cfg.Drawer.CachedPool(epoch, dispatchdraw.Profile{ModelID: [32]byte(model), Version: signed.GetOrder().GetProfileVersion()})
+	if ok {
+		if err := dispatchdraw.CheckRoster(root, pool, head); err != nil {
+			return err
+		}
+	} else {
+		pool = nil
 	}
-	return nil
+	return d.takeable(root, signed.GetOrder(), head, pool)
 }
 
 // exhaustedRetry is Probe's answer to a retry of a failed sequence that is certain to fail at

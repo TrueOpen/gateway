@@ -373,6 +373,9 @@ func newOrderDispatch(ctx context.Context, deps orderDispatchDeps) (*orderDispat
 	if err != nil {
 		return nil, err
 	}
+	if deps.Direct.Capacity != nil {
+		deps.Direct.Capacity.CountSlots(od.Dispatcher.SlotCounter)
+	}
 	od.Recorder.SetOrders(od.Dispatcher)
 	od.Sessions.OnRefresh(od.Dispatcher.SessionRefreshed)
 	var track func(string) error

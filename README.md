@@ -162,6 +162,8 @@ curl localhost:8080/v1/dispatch/stats             # public dispatch statistics (
 # how many of them have a dispatch stream bound to this Builder and a live standing handraise naming
 # the profile now (0 while the Builder drains): gateways list a model as available from it. A Worker
 # that stays connected but stopped offering (its operator paused intake) is not counted.
+# free_slots is how many more orders those Workers can take from this Builder now, and paused is set
+# while the chain pauses dispatch to all of them. Builders share the Workers: do not add their counts.
 
 # Option 1: HTTP/JSON (Connect protocol, no grpcurl needed). Orders go through the OpenTask
 # client stream, which the SDK builds and signs; a unary JSON call shows the endpoint is up.
