@@ -1071,6 +1071,7 @@ func (d *Dispatcher) rejectAcceptedLocked(o *order, reason error) error {
 	}
 	if w := o.st.winner(); w != nil {
 		w.Outcome = outcomeVoided
+		d.quotaRefused(w.Operator)
 	}
 	o.st.Phase, o.st.FailReason = phaseFailed, reason.Error()
 	o.st.Accept, o.st.AcceptDigest, o.st.Record = nil, nil, nil

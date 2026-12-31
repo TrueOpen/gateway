@@ -2,6 +2,7 @@ syntax = "proto3";
 package task.v1;
 
 import "shared/v1/amount.proto";
+import "task/v1/session.proto";
 
 option go_package = "github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1";
 
@@ -221,8 +222,20 @@ message AuditPoolLedgerState {
   shared.v1.Amount quarantined_total = 5;
 }
 
-// VerifierArrearsState is one verification fee the pool could not pay when it
-// fell due. net_due goes to the beneficiary, maint_due to the Treasury.
+// ArrearsKindV1 is what an arrears row is owed for.
+enum ArrearsKindV1 {
+  // A verification fee owed to a Verifier, as in every row written before the
+  // field existed.
+  ARREARS_KIND_V1_UNSPECIFIED = 0;
+  // The verification fee of a rechecked order, owed back to the user.
+  ARREARS_KIND_V1_USER_REFUND = 1;
+}
+
+// VerifierArrearsState is one amount the pool could not pay when it fell due. For
+// a verification fee net_due goes to the beneficiary and maint_due to the
+// Treasury. For a user refund verifier and beneficiary are empty, maint_due is zero
+// and net_due goes to the balance of session_id while that session is open, and to
+// refund_target otherwise. Rows of both kinds share one queue.
 message VerifierArrearsState {
   uint64 seq = 1;
   bytes task_id = 2;
@@ -240,6 +253,12 @@ message VerifierArrearsState {
   uint32 quarantine_count = 10;
   // Height the quarantined row is next retried at; zero while it is queued.
   uint64 quarantine_retry_height = 11;
+  ArrearsKindV1 kind = 12;
+  // Set exactly for a user refund: where the session refunds once it is closed,
+  // copied when the row is recorded, so that the row can be paid after the task and
+  // the session are cleaned up. A session without a target of its own refunds to
+  // its owner's account.
+  SessionRefundTargetV1 refund_target = 13;
 }
 
 // TaskAuditMetaState is the per-task audit record. window_start_paused_clock
@@ -336,6 +355,17 @@ message TaskAuditMetaState {
   // The order was settled as not drawn and a recheck audits it now. conclusion is
   // unset meanwhile; the settlement does not run again.
   bool recheck_open = 46;
+  // Fields 48-51 are written only under freeze_rule 1 (v1_freeze.proto).
+  // Dispatched during a freeze or a review of the Worker: audited in any case, also
+  // when that has ended before the draw.
+  bool freeze_audit_required = 48;
+  // It counts in WorkerWatchedOrdersState.open_orders.
+  bool watched = 49;
+  // The review case that takes the conclusion, or zero.
+  uint64 review_case_id = 50;
+  // Set when nothing uses the evidence of the order any more (EvidenceUseV1): it is
+  // kept up to this height. Zero before, and again when a new use comes.
+  uint64 evidence_kept_until_height = 51;
 }
 
 // GatewayReceiptCountState counts, for one gateway and settlement period, the

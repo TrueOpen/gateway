@@ -184,6 +184,21 @@ const (
 	// QueryWorkerRefusedReceiptsProcedure is the fully-qualified name of the Query's
 	// WorkerRefusedReceipts RPC.
 	QueryWorkerRefusedReceiptsProcedure = "/task.v1.Query/WorkerRefusedReceipts"
+	// QueryWorkerFreezeProcedure is the fully-qualified name of the Query's WorkerFreeze RPC.
+	QueryWorkerFreezeProcedure = "/task.v1.Query/WorkerFreeze"
+	// QueryOperatorPausesProcedure is the fully-qualified name of the Query's OperatorPauses RPC.
+	QueryOperatorPausesProcedure = "/task.v1.Query/OperatorPauses"
+	// QuerySettlementReviewProcedure is the fully-qualified name of the Query's SettlementReview RPC.
+	QuerySettlementReviewProcedure = "/task.v1.Query/SettlementReview"
+	// QuerySettlementReviewsProcedure is the fully-qualified name of the Query's SettlementReviews RPC.
+	QuerySettlementReviewsProcedure = "/task.v1.Query/SettlementReviews"
+	// QuerySettlementReviewOrdersProcedure is the fully-qualified name of the Query's
+	// SettlementReviewOrders RPC.
+	QuerySettlementReviewOrdersProcedure = "/task.v1.Query/SettlementReviewOrders"
+	// QueryOrderPayProcedure is the fully-qualified name of the Query's OrderPay RPC.
+	QueryOrderPayProcedure = "/task.v1.Query/OrderPay"
+	// QueryEvidenceUseProcedure is the fully-qualified name of the Query's EvidenceUse RPC.
+	QueryEvidenceUseProcedure = "/task.v1.Query/EvidenceUse"
 )
 
 // QueryClient is a client for the task.v1.Query service.
@@ -338,6 +353,21 @@ type QueryClient interface {
 	// WorkerRefusedReceipts returns how many receipts of a Worker were refused and
 	// recorded, by settlement period in ascending order.
 	WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error)
+	// WorkerFreeze returns whether and why the pay of a Worker is held.
+	WorkerFreeze(context.Context, *connect.Request[v1.QueryWorkerFreezeRequest]) (*connect.Response[v1.QueryWorkerFreezeResponse], error)
+	// OperatorPauses returns why an operator gets no new work.
+	OperatorPauses(context.Context, *connect.Request[v1.QueryOperatorPausesRequest]) (*connect.Response[v1.QueryOperatorPausesResponse], error)
+	// SettlementReview returns one review case.
+	SettlementReview(context.Context, *connect.Request[v1.QuerySettlementReviewRequest]) (*connect.Response[v1.QuerySettlementReviewResponse], error)
+	// SettlementReviews returns the review cases of a status or a Worker.
+	SettlementReviews(context.Context, *connect.Request[v1.QuerySettlementReviewsRequest]) (*connect.Response[v1.QuerySettlementReviewsResponse], error)
+	// SettlementReviewOrders returns the orders of one review case.
+	SettlementReviewOrders(context.Context, *connect.Request[v1.QuerySettlementReviewOrdersRequest]) (*connect.Response[v1.QuerySettlementReviewOrdersResponse], error)
+	// OrderPay returns where the money of one order is. NotFound when the chain keeps
+	// nothing of the order.
+	OrderPay(context.Context, *connect.Request[v1.QueryOrderPayRequest]) (*connect.Response[v1.QueryOrderPayResponse], error)
+	// EvidenceUse says whether the evidence of an order is still needed.
+	EvidenceUse(context.Context, *connect.Request[v1.QueryEvidenceUseRequest]) (*connect.Response[v1.QueryEvidenceUseResponse], error)
 }
 
 // NewQueryClient constructs a client for the task.v1.Query service. By default, it uses the Connect
@@ -741,6 +771,48 @@ func NewQueryClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(queryMethods.ByName("WorkerRefusedReceipts")),
 			connect.WithClientOptions(opts...),
 		),
+		workerFreeze: connect.NewClient[v1.QueryWorkerFreezeRequest, v1.QueryWorkerFreezeResponse](
+			httpClient,
+			baseURL+QueryWorkerFreezeProcedure,
+			connect.WithSchema(queryMethods.ByName("WorkerFreeze")),
+			connect.WithClientOptions(opts...),
+		),
+		operatorPauses: connect.NewClient[v1.QueryOperatorPausesRequest, v1.QueryOperatorPausesResponse](
+			httpClient,
+			baseURL+QueryOperatorPausesProcedure,
+			connect.WithSchema(queryMethods.ByName("OperatorPauses")),
+			connect.WithClientOptions(opts...),
+		),
+		settlementReview: connect.NewClient[v1.QuerySettlementReviewRequest, v1.QuerySettlementReviewResponse](
+			httpClient,
+			baseURL+QuerySettlementReviewProcedure,
+			connect.WithSchema(queryMethods.ByName("SettlementReview")),
+			connect.WithClientOptions(opts...),
+		),
+		settlementReviews: connect.NewClient[v1.QuerySettlementReviewsRequest, v1.QuerySettlementReviewsResponse](
+			httpClient,
+			baseURL+QuerySettlementReviewsProcedure,
+			connect.WithSchema(queryMethods.ByName("SettlementReviews")),
+			connect.WithClientOptions(opts...),
+		),
+		settlementReviewOrders: connect.NewClient[v1.QuerySettlementReviewOrdersRequest, v1.QuerySettlementReviewOrdersResponse](
+			httpClient,
+			baseURL+QuerySettlementReviewOrdersProcedure,
+			connect.WithSchema(queryMethods.ByName("SettlementReviewOrders")),
+			connect.WithClientOptions(opts...),
+		),
+		orderPay: connect.NewClient[v1.QueryOrderPayRequest, v1.QueryOrderPayResponse](
+			httpClient,
+			baseURL+QueryOrderPayProcedure,
+			connect.WithSchema(queryMethods.ByName("OrderPay")),
+			connect.WithClientOptions(opts...),
+		),
+		evidenceUse: connect.NewClient[v1.QueryEvidenceUseRequest, v1.QueryEvidenceUseResponse](
+			httpClient,
+			baseURL+QueryEvidenceUseProcedure,
+			connect.WithSchema(queryMethods.ByName("EvidenceUse")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -811,6 +883,13 @@ type queryClient struct {
 	recheckOrder                        *connect.Client[v1.QueryRecheckOrderRequest, v1.QueryRecheckOrderResponse]
 	workerRecheck                       *connect.Client[v1.QueryWorkerRecheckRequest, v1.QueryWorkerRecheckResponse]
 	workerRefusedReceipts               *connect.Client[v1.QueryWorkerRefusedReceiptsRequest, v1.QueryWorkerRefusedReceiptsResponse]
+	workerFreeze                        *connect.Client[v1.QueryWorkerFreezeRequest, v1.QueryWorkerFreezeResponse]
+	operatorPauses                      *connect.Client[v1.QueryOperatorPausesRequest, v1.QueryOperatorPausesResponse]
+	settlementReview                    *connect.Client[v1.QuerySettlementReviewRequest, v1.QuerySettlementReviewResponse]
+	settlementReviews                   *connect.Client[v1.QuerySettlementReviewsRequest, v1.QuerySettlementReviewsResponse]
+	settlementReviewOrders              *connect.Client[v1.QuerySettlementReviewOrdersRequest, v1.QuerySettlementReviewOrdersResponse]
+	orderPay                            *connect.Client[v1.QueryOrderPayRequest, v1.QueryOrderPayResponse]
+	evidenceUse                         *connect.Client[v1.QueryEvidenceUseRequest, v1.QueryEvidenceUseResponse]
 }
 
 // Params calls task.v1.Query.Params.
@@ -1138,6 +1217,41 @@ func (c *queryClient) WorkerRefusedReceipts(ctx context.Context, req *connect.Re
 	return c.workerRefusedReceipts.CallUnary(ctx, req)
 }
 
+// WorkerFreeze calls task.v1.Query.WorkerFreeze.
+func (c *queryClient) WorkerFreeze(ctx context.Context, req *connect.Request[v1.QueryWorkerFreezeRequest]) (*connect.Response[v1.QueryWorkerFreezeResponse], error) {
+	return c.workerFreeze.CallUnary(ctx, req)
+}
+
+// OperatorPauses calls task.v1.Query.OperatorPauses.
+func (c *queryClient) OperatorPauses(ctx context.Context, req *connect.Request[v1.QueryOperatorPausesRequest]) (*connect.Response[v1.QueryOperatorPausesResponse], error) {
+	return c.operatorPauses.CallUnary(ctx, req)
+}
+
+// SettlementReview calls task.v1.Query.SettlementReview.
+func (c *queryClient) SettlementReview(ctx context.Context, req *connect.Request[v1.QuerySettlementReviewRequest]) (*connect.Response[v1.QuerySettlementReviewResponse], error) {
+	return c.settlementReview.CallUnary(ctx, req)
+}
+
+// SettlementReviews calls task.v1.Query.SettlementReviews.
+func (c *queryClient) SettlementReviews(ctx context.Context, req *connect.Request[v1.QuerySettlementReviewsRequest]) (*connect.Response[v1.QuerySettlementReviewsResponse], error) {
+	return c.settlementReviews.CallUnary(ctx, req)
+}
+
+// SettlementReviewOrders calls task.v1.Query.SettlementReviewOrders.
+func (c *queryClient) SettlementReviewOrders(ctx context.Context, req *connect.Request[v1.QuerySettlementReviewOrdersRequest]) (*connect.Response[v1.QuerySettlementReviewOrdersResponse], error) {
+	return c.settlementReviewOrders.CallUnary(ctx, req)
+}
+
+// OrderPay calls task.v1.Query.OrderPay.
+func (c *queryClient) OrderPay(ctx context.Context, req *connect.Request[v1.QueryOrderPayRequest]) (*connect.Response[v1.QueryOrderPayResponse], error) {
+	return c.orderPay.CallUnary(ctx, req)
+}
+
+// EvidenceUse calls task.v1.Query.EvidenceUse.
+func (c *queryClient) EvidenceUse(ctx context.Context, req *connect.Request[v1.QueryEvidenceUseRequest]) (*connect.Response[v1.QueryEvidenceUseResponse], error) {
+	return c.evidenceUse.CallUnary(ctx, req)
+}
+
 // QueryHandler is an implementation of the task.v1.Query service.
 type QueryHandler interface {
 	// Params returns Task parameters.
@@ -1290,6 +1404,21 @@ type QueryHandler interface {
 	// WorkerRefusedReceipts returns how many receipts of a Worker were refused and
 	// recorded, by settlement period in ascending order.
 	WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error)
+	// WorkerFreeze returns whether and why the pay of a Worker is held.
+	WorkerFreeze(context.Context, *connect.Request[v1.QueryWorkerFreezeRequest]) (*connect.Response[v1.QueryWorkerFreezeResponse], error)
+	// OperatorPauses returns why an operator gets no new work.
+	OperatorPauses(context.Context, *connect.Request[v1.QueryOperatorPausesRequest]) (*connect.Response[v1.QueryOperatorPausesResponse], error)
+	// SettlementReview returns one review case.
+	SettlementReview(context.Context, *connect.Request[v1.QuerySettlementReviewRequest]) (*connect.Response[v1.QuerySettlementReviewResponse], error)
+	// SettlementReviews returns the review cases of a status or a Worker.
+	SettlementReviews(context.Context, *connect.Request[v1.QuerySettlementReviewsRequest]) (*connect.Response[v1.QuerySettlementReviewsResponse], error)
+	// SettlementReviewOrders returns the orders of one review case.
+	SettlementReviewOrders(context.Context, *connect.Request[v1.QuerySettlementReviewOrdersRequest]) (*connect.Response[v1.QuerySettlementReviewOrdersResponse], error)
+	// OrderPay returns where the money of one order is. NotFound when the chain keeps
+	// nothing of the order.
+	OrderPay(context.Context, *connect.Request[v1.QueryOrderPayRequest]) (*connect.Response[v1.QueryOrderPayResponse], error)
+	// EvidenceUse says whether the evidence of an order is still needed.
+	EvidenceUse(context.Context, *connect.Request[v1.QueryEvidenceUseRequest]) (*connect.Response[v1.QueryEvidenceUseResponse], error)
 }
 
 // NewQueryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1689,6 +1818,48 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(queryMethods.ByName("WorkerRefusedReceipts")),
 		connect.WithHandlerOptions(opts...),
 	)
+	queryWorkerFreezeHandler := connect.NewUnaryHandler(
+		QueryWorkerFreezeProcedure,
+		svc.WorkerFreeze,
+		connect.WithSchema(queryMethods.ByName("WorkerFreeze")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryOperatorPausesHandler := connect.NewUnaryHandler(
+		QueryOperatorPausesProcedure,
+		svc.OperatorPauses,
+		connect.WithSchema(queryMethods.ByName("OperatorPauses")),
+		connect.WithHandlerOptions(opts...),
+	)
+	querySettlementReviewHandler := connect.NewUnaryHandler(
+		QuerySettlementReviewProcedure,
+		svc.SettlementReview,
+		connect.WithSchema(queryMethods.ByName("SettlementReview")),
+		connect.WithHandlerOptions(opts...),
+	)
+	querySettlementReviewsHandler := connect.NewUnaryHandler(
+		QuerySettlementReviewsProcedure,
+		svc.SettlementReviews,
+		connect.WithSchema(queryMethods.ByName("SettlementReviews")),
+		connect.WithHandlerOptions(opts...),
+	)
+	querySettlementReviewOrdersHandler := connect.NewUnaryHandler(
+		QuerySettlementReviewOrdersProcedure,
+		svc.SettlementReviewOrders,
+		connect.WithSchema(queryMethods.ByName("SettlementReviewOrders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryOrderPayHandler := connect.NewUnaryHandler(
+		QueryOrderPayProcedure,
+		svc.OrderPay,
+		connect.WithSchema(queryMethods.ByName("OrderPay")),
+		connect.WithHandlerOptions(opts...),
+	)
+	queryEvidenceUseHandler := connect.NewUnaryHandler(
+		QueryEvidenceUseProcedure,
+		svc.EvidenceUse,
+		connect.WithSchema(queryMethods.ByName("EvidenceUse")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Query/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QueryParamsProcedure:
@@ -1821,6 +1992,20 @@ func NewQueryHandler(svc QueryHandler, opts ...connect.HandlerOption) (string, h
 			queryWorkerRecheckHandler.ServeHTTP(w, r)
 		case QueryWorkerRefusedReceiptsProcedure:
 			queryWorkerRefusedReceiptsHandler.ServeHTTP(w, r)
+		case QueryWorkerFreezeProcedure:
+			queryWorkerFreezeHandler.ServeHTTP(w, r)
+		case QueryOperatorPausesProcedure:
+			queryOperatorPausesHandler.ServeHTTP(w, r)
+		case QuerySettlementReviewProcedure:
+			querySettlementReviewHandler.ServeHTTP(w, r)
+		case QuerySettlementReviewsProcedure:
+			querySettlementReviewsHandler.ServeHTTP(w, r)
+		case QuerySettlementReviewOrdersProcedure:
+			querySettlementReviewOrdersHandler.ServeHTTP(w, r)
+		case QueryOrderPayProcedure:
+			queryOrderPayHandler.ServeHTTP(w, r)
+		case QueryEvidenceUseProcedure:
+			queryEvidenceUseHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2088,4 +2273,32 @@ func (UnimplementedQueryHandler) WorkerRecheck(context.Context, *connect.Request
 
 func (UnimplementedQueryHandler) WorkerRefusedReceipts(context.Context, *connect.Request[v1.QueryWorkerRefusedReceiptsRequest]) (*connect.Response[v1.QueryWorkerRefusedReceiptsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.WorkerRefusedReceipts is not implemented"))
+}
+
+func (UnimplementedQueryHandler) WorkerFreeze(context.Context, *connect.Request[v1.QueryWorkerFreezeRequest]) (*connect.Response[v1.QueryWorkerFreezeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.WorkerFreeze is not implemented"))
+}
+
+func (UnimplementedQueryHandler) OperatorPauses(context.Context, *connect.Request[v1.QueryOperatorPausesRequest]) (*connect.Response[v1.QueryOperatorPausesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.OperatorPauses is not implemented"))
+}
+
+func (UnimplementedQueryHandler) SettlementReview(context.Context, *connect.Request[v1.QuerySettlementReviewRequest]) (*connect.Response[v1.QuerySettlementReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.SettlementReview is not implemented"))
+}
+
+func (UnimplementedQueryHandler) SettlementReviews(context.Context, *connect.Request[v1.QuerySettlementReviewsRequest]) (*connect.Response[v1.QuerySettlementReviewsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.SettlementReviews is not implemented"))
+}
+
+func (UnimplementedQueryHandler) SettlementReviewOrders(context.Context, *connect.Request[v1.QuerySettlementReviewOrdersRequest]) (*connect.Response[v1.QuerySettlementReviewOrdersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.SettlementReviewOrders is not implemented"))
+}
+
+func (UnimplementedQueryHandler) OrderPay(context.Context, *connect.Request[v1.QueryOrderPayRequest]) (*connect.Response[v1.QueryOrderPayResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.OrderPay is not implemented"))
+}
+
+func (UnimplementedQueryHandler) EvidenceUse(context.Context, *connect.Request[v1.QueryEvidenceUseRequest]) (*connect.Response[v1.QueryEvidenceUseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Query.EvidenceUse is not implemented"))
 }

@@ -262,3 +262,74 @@ func TestOrderValueMatchesTheWireVectors(t *testing.T) {
 		t.Fatalf("an overflowing order did not saturate: %d", got)
 	}
 }
+
+// A member at the open order limit of its freeze is skipped unsent like a paused one, and the walk
+// offers the order to the next member.
+func TestMemberAtTheFreezeLimitIsSkippedUnsent(t *testing.T) {
+	e, src := quotaEnv(t)
+	src.facts[op7] = workerquota.Facts{FreezeCap: 20, FreezeOrders: 20}
+	src.facts[op1] = workerquota.Facts{FreezeCap: 20, FreezeOrders: 19}
+	s := e.session(0xaa, 0)
+	e.dispatch(e.order(s, 0, 1)) // drawn op7, op1, op3
+	if operator, _, _ := e.lastOffer(); operator != op1 {
+		t.Fatalf("offered to %s, want op1", operator)
+	}
+	if got := skips(e); !reflect.DeepEqual(got, map[string]uint64{opsmetrics.SkipWorkerFreezeLimit: 1}) {
+		t.Fatalf("skips = %v, want one worker_freeze_limit", got)
+	}
+	if w := e.metrics.Snapshot().Workers[op7]; w.Unsent != 1 || w.Received != 0 || w.Rejected != 0 || w.Timeouts != 0 {
+		t.Fatalf("outcomes of the skipped Worker = %+v, want one unsent ticket only", w)
+	}
+	// op1's last place is taken by the ticket that is out.
+	s2 := e.session(0xbb, 0)
+	e.dispatch(e.order(s2, 0, 2))
+	if operator, _, _ := e.lastOffer(); operator != op3 {
+		t.Fatalf("second order offered to %s, want op3", operator)
+	}
+}
+
+// A refused record has the winner's figure read again: the next order is not offered on the one
+// that led to the refusal.
+func TestRefusedRecordReadsTheWinnersFigureAgain(t *testing.T) {
+	e, src := quotaEnv(t)
+	src.facts[op7] = workerquota.Facts{FreezeCap: 20, FreezeOrders: 19}
+	s := e.session(0xaa, 0)
+	e.dispatch(e.order(s, 0, 1))
+	if operator, _ := e.accept(); operator != op7 {
+		t.Fatalf("accepted by %s, want op7", operator)
+	}
+	src.facts[op7] = workerquota.Facts{FreezeCap: 20, FreezeOrders: 20}
+	e.clock.advance(time.Second)
+	if err := e.d.RecordRejected(s, 0, errors.New("refused")); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.advance(time.Second)
+	s2 := e.session(0xbb, 0)
+	e.dispatch(e.order(s2, 0, 2))
+	if operator, _, _ := e.lastOffer(); operator == op7 {
+		t.Fatal("the Worker at its limit was offered the next order")
+	}
+}
+
+// Under stakeless admission an order beyond the period quota is offered all the same, and it takes
+// one of the open orders of the Worker's freeze.
+func TestStakelessOrderBeyondTheQuotaCountsForTheFreezeLimit(t *testing.T) {
+	e, src := quotaEnv(t)
+	e.drawer.epoch.StakelessAdmission = true
+	for _, op := range []string{op1, op3, op7} {
+		src.facts[op] = enforcedQuota(0)
+	}
+	frozen := enforcedQuota(0)
+	frozen.FreezeCap = 1
+	src.facts[op7] = frozen
+	s := e.session(0xaa, 0)
+	e.dispatch(e.order(s, 0, 1))
+	if operator, _, _ := e.lastOffer(); operator != op7 {
+		t.Fatalf("offered to %s, want op7", operator)
+	}
+	s2 := e.session(0xbb, 0)
+	e.dispatch(e.order(s2, 0, 2))
+	if operator, _, _ := e.lastOffer(); operator == op7 {
+		t.Fatal("a second order was offered on the one open order that was left")
+	}
+}

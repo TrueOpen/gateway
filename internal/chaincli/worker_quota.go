@@ -25,8 +25,8 @@ type WorkerQuota struct {
 	Remaining     uint64
 	// Enforced is false while the network has not switched the quota on.
 	Enforced bool
-	// DispatchPaused is set while the Worker must not be offered orders; PauseReasons says why
-	// (bit 1 late submission pending, 2 unbonding, 4 jailed).
+	// DispatchPaused is set while the Worker must not be offered orders; PauseReasons says why, in
+	// the bits of hub.v1.ServiceBondState.pause_reasons (workerquota.PauseReasonNames).
 	DispatchPaused bool
 	PauseReasons   uint32
 }

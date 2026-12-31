@@ -104,12 +104,15 @@ const (
 	SkipTimeout         = "timeout"
 	SkipUnreachable     = "unreachable"
 	SkipRotationPending = "rotation_pending"
-	// SkipWorkerPaused counts members the chain has paused for dispatch (late submission
-	// pending, unbonding or jailed); their ticket times out unsent.
+	// SkipWorkerPaused counts members the chain has paused for dispatch, for whatever reason;
+	// their ticket times out unsent.
 	SkipWorkerPaused = "worker_paused"
 	// SkipWorkerQuota counts members whose remaining order quota of the period does not cover
 	// the order; their ticket times out unsent.
 	SkipWorkerQuota = "worker_quota"
+	// SkipWorkerFreezeLimit counts members that have all the open orders the chain allows while
+	// their pay is frozen or under review; their ticket times out unsent.
+	SkipWorkerFreezeLimit = "worker_freeze_limit"
 	// SkipWorkerQuotaUnknown counts members whose quota and pause state the chain no longer answers
 	// for and whose last figure is too old; their ticket times out unsent.
 	SkipWorkerQuotaUnknown = "worker_quota_unknown"

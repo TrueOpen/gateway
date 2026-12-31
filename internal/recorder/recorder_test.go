@@ -609,9 +609,19 @@ func TestBatchDigestMismatchIsCheckedOnChain(t *testing.T) {
 // below the tier floor) is refused with a plain WINNER_NOT_ELIGIBLE item rejection: nothing is
 // recorded, so nothing of the user's session balance is reserved. The order fails like every
 // refused record (RECORD_REJECTED with the code, REJECTED notice, the session suspended from its
-// sequence for a resend) and the Worker's attempt is told it lost; the other sessions go on.
-func TestWinnerNotEligibleRefusalFailsTheOrderUncharged(t *testing.T) {
-	const codeNotEligible = taskv1.DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_WINNER_NOT_ELIGIBLE
+// sequence for a resend) and the Worker's attempt is told it lost; the other sessions go on. The
+// same holds for a winner with all the open orders of its freeze: nobody is at fault, and the order
+// is sent again.
+func TestWinnerRefusalFailsTheOrderUncharged(t *testing.T) {
+	for _, code := range []taskv1.DispatchRejectCodeV1{
+		taskv1.DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_WINNER_NOT_ELIGIBLE,
+		taskv1.DispatchRejectCodeV1_DISPATCH_REJECT_CODE_V1_WORKER_FREEZE_LIMIT,
+	} {
+		t.Run(code.String(), func(t *testing.T) { testWinnerRefusal(t, code) })
+	}
+}
+
+func testWinnerRefusal(t *testing.T, codeNotEligible taskv1.DispatchRejectCodeV1) {
 	e := newEnv(t)
 	a0, b0 := bundle(0xaa, 0, 1, 50), bundle(0xbb, 0, 2, 50)
 	e.record(a0, b0)

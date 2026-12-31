@@ -3,6 +3,7 @@ package workerquota
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -335,5 +336,137 @@ func TestUnsupportedAnswerDoesNotExpire(t *testing.T) {
 	c.add(2 * time.Minute)
 	if d := l.Check(context.Background(), "w", "o1", 1); !d.OK || d.Known {
 		t.Fatalf("decision = %+v, want let through and not known", d)
+	}
+}
+
+func TestPauseReasonNames(t *testing.T) {
+	if got := PauseReasonNames(0); got != nil {
+		t.Fatalf("no bit = %q", got)
+	}
+	want := []string{"late_submission", "unbonding", "jailed", "pending_penalty", "late_faults", "freeze_ending", "stopped_by_worker", "unknown(128)"}
+	if got := PauseReasonNames(255); !slices.Equal(got, want) {
+		t.Fatalf("every bit = %q, want %q", got, want)
+	}
+	if got := PauseReasonNames(8 | 64); !slices.Equal(got, []string{"pending_penalty", "stopped_by_worker"}) {
+		t.Fatalf("8|64 = %q", got)
+	}
+}
+
+// A Worker whose freeze limits its open orders gets no order past the limit, the orders out here
+// and not yet counted by the chain included. The order in question is not counted against itself.
+func TestFreezeLimitCountsTheOrdersOutHere(t *testing.T) {
+	c := newClock()
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 20, FreezeOrders: 18}, "v": {FreezeOrders: 50}}}
+	l := ledger(src, c)
+	ctx := context.Background()
+	for _, key := range []string{"o1", "o2"} {
+		if d := l.Admit(ctx, "w", key, 1, hold); !d.OK {
+			t.Fatalf("%s below the limit = %+v", key, d)
+		}
+	}
+	for _, d := range []Decision{l.Admit(ctx, "w", "o3", 1, hold), l.Check(ctx, "w", "o3", 1)} {
+		if d.OK || d.Reason != ReasonFreezeLimit || d.LocalOrders != 2 {
+			t.Fatalf("third order = %+v, want refused with 2 out here", d)
+		}
+	}
+	if d := l.Check(ctx, "w", "o2", 1); !d.OK || d.LocalOrders != 1 {
+		t.Fatalf("an order that holds a place = %+v", d)
+	}
+	if d := l.Admit(ctx, "w", "o2", 1, hold); !d.OK {
+		t.Fatalf("an order that holds a place, offered again = %+v", d)
+	}
+	l.Release("o1")
+	if d := l.Admit(ctx, "w", "o3", 1, hold); !d.OK {
+		t.Fatalf("after a release = %+v", d)
+	}
+	if d := l.Admit(ctx, "v", "o4", 1, hold); !d.OK {
+		t.Fatalf("a Worker without a limit = %+v", d)
+	}
+	// The pause comes first: it does not end when an order does.
+	src.facts["w"] = Facts{FreezeCap: 20, FreezeOrders: 20, Paused: true, PauseReasons: PauseFreezeEnding}
+	c.add(2 * time.Second)
+	if d := l.Admit(ctx, "w", "o5", 1, hold); d.OK || d.Reason != ReasonPaused {
+		t.Fatalf("a paused Worker at the limit = %+v", d)
+	}
+}
+
+// After the chain refused a record of a Worker, the figure that let the order through is not used
+// again; a failed read keeps it in use.
+func TestRefusedRecordHasTheFigureReadAgain(t *testing.T) {
+	c := newClock()
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 20, FreezeOrders: 19}}}
+	l := New(src, Options{Refresh: time.Hour, Now: c.now})
+	ctx := context.Background()
+	if d := l.Admit(ctx, "w", "o1", 1, hold); !d.OK {
+		t.Fatalf("before = %+v", d)
+	}
+	src.facts["w"] = Facts{FreezeCap: 20, FreezeOrders: 20}
+	c.add(time.Second)
+	l.Release("o1")
+	l.Refused("w")
+	c.add(time.Second)
+	src.err = errors.New("endpoint unavailable")
+	if d := l.Admit(ctx, "w", "o1", 1, hold); !d.OK {
+		t.Fatalf("while the chain does not answer = %+v", d)
+	}
+	l.Release("o1")
+	src.err = nil
+	if d := l.Admit(ctx, "w", "o1", 1, hold); d.OK || d.Reason != ReasonFreezeLimit {
+		t.Fatalf("after the refusal = %+v, want the new figure", d)
+	}
+	calls := src.calls
+	if l.Admit(ctx, "w", "o1", 1, hold); src.calls != calls || len(l.refusedAt) != 0 {
+		t.Fatalf("the new figure was read again (%d reads, %d refusals kept)", src.calls-calls, len(l.refusedAt))
+	}
+	var none *Ledger
+	none.Refused("w")
+}
+
+// A read that began first and is answered last does not undo the newer one: the order that one
+// counts is no longer held here.
+func TestLateAnswerOfAnEarlierReadIsNotUsed(t *testing.T) {
+	c := newClock()
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 1}}}
+	l := ledger(src, c)
+	ctx := context.Background()
+	if d := l.Admit(ctx, "w", "o1", 1, hold); !d.OK {
+		t.Fatalf("first order = %+v", d)
+	}
+	c.add(2 * time.Second)
+	src.onCall = func() { // while the slow read is under way the order is recorded and read
+		src.onCall = nil
+		c.add(time.Millisecond)
+		l.Settle("o1")
+		c.add(time.Millisecond)
+		src.facts["w"] = Facts{FreezeCap: 1, FreezeOrders: 1}
+		if d := l.Check(ctx, "w", "o2", 1); d.OK {
+			t.Errorf("newer read = %+v", d)
+		}
+		src.facts["w"] = Facts{FreezeCap: 1}
+		c.add(time.Millisecond)
+	}
+	if d := l.Admit(ctx, "w", "o2", 1, hold); d.OK || d.Reason != ReasonFreezeLimit {
+		t.Fatalf("after the late answer = %+v, want the newer figure", d)
+	}
+}
+
+// A figure read ahead before the chain refused a record is not used after it.
+func TestReadAheadBeforeARefusalIsNotUsed(t *testing.T) {
+	c := newClock()
+	src := &fakeSource{facts: map[string]Facts{"w": {FreezeCap: 20, FreezeOrders: 19}}}
+	l := ledger(src, c)
+	g := preread.Open(context.Background(), preread.NewLimiter(1))
+	defer g.Close()
+	l.Preread(g, "w")
+	ctx := g.Context(context.Background())
+	if _, ok := preread.Take[quotaRead](ctx, prereadKey("w")); !ok {
+		t.Fatal("nothing was read ahead")
+	}
+	c.add(time.Millisecond)
+	l.Refused("w")
+	c.add(time.Millisecond)
+	src.facts["w"] = Facts{FreezeCap: 20, FreezeOrders: 20}
+	if d := l.Admit(ctx, "w", "o1", 1, hold); d.OK || d.Reason != ReasonFreezeLimit {
+		t.Fatalf("after the refusal = %+v, want the new figure", d)
 	}
 }
