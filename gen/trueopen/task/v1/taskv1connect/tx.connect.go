@@ -233,6 +233,17 @@ const (
 	MsgClaimGatewayFaultPayProcedure = "/task.v1.Msg/ClaimGatewayFaultPay"
 	// MsgDecideQuotaRefundsProcedure is the fully-qualified name of the Msg's DecideQuotaRefunds RPC.
 	MsgDecideQuotaRefundsProcedure = "/task.v1.Msg/DecideQuotaRefunds"
+	// MsgResolveSettlementReviewProcedure is the fully-qualified name of the Msg's
+	// ResolveSettlementReview RPC.
+	MsgResolveSettlementReviewProcedure = "/task.v1.Msg/ResolveSettlementReview"
+	// MsgResolveConvictionReviewProcedure is the fully-qualified name of the Msg's
+	// ResolveConvictionReview RPC.
+	MsgResolveConvictionReviewProcedure = "/task.v1.Msg/ResolveConvictionReview"
+	// MsgDismissFreezeCauseProcedure is the fully-qualified name of the Msg's DismissFreezeCause RPC.
+	MsgDismissFreezeCauseProcedure = "/task.v1.Msg/DismissFreezeCause"
+	// MsgSetWorkerServicePauseProcedure is the fully-qualified name of the Msg's SetWorkerServicePause
+	// RPC.
+	MsgSetWorkerServicePauseProcedure = "/task.v1.Msg/SetWorkerServicePause"
 )
 
 // MsgClient is a client for the task.v1.Msg service.
@@ -398,6 +409,14 @@ type MsgClient interface {
 	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
 	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
 	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
+	// ResolveSettlementReview decides where the money of reviewed orders goes.
+	ResolveSettlementReview(context.Context, *connect.Request[v1.MsgResolveSettlementReview]) (*connect.Response[v1.MsgResolveSettlementReviewResponse], error)
+	// ResolveConvictionReview decides whether sporadic hits are a confirmed cheat.
+	ResolveConvictionReview(context.Context, *connect.Request[v1.MsgResolveConvictionReview]) (*connect.Response[v1.MsgResolveConvictionReviewResponse], error)
+	// DismissFreezeCause closes a cause of a freeze as a mistake.
+	DismissFreezeCause(context.Context, *connect.Request[v1.MsgDismissFreezeCause]) (*connect.Response[v1.MsgDismissFreezeCauseResponse], error)
+	// SetWorkerServicePause lets a Worker stop or resume taking orders.
+	SetWorkerServicePause(context.Context, *connect.Request[v1.MsgSetWorkerServicePause]) (*connect.Response[v1.MsgSetWorkerServicePauseResponse], error)
 }
 
 // NewMsgClient constructs a client for the task.v1.Msg service. By default, it uses the Connect
@@ -861,6 +880,30 @@ func NewMsgClient(httpClient connect.HTTPClient, baseURL string, opts ...connect
 			connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
 			connect.WithClientOptions(opts...),
 		),
+		resolveSettlementReview: connect.NewClient[v1.MsgResolveSettlementReview, v1.MsgResolveSettlementReviewResponse](
+			httpClient,
+			baseURL+MsgResolveSettlementReviewProcedure,
+			connect.WithSchema(msgMethods.ByName("ResolveSettlementReview")),
+			connect.WithClientOptions(opts...),
+		),
+		resolveConvictionReview: connect.NewClient[v1.MsgResolveConvictionReview, v1.MsgResolveConvictionReviewResponse](
+			httpClient,
+			baseURL+MsgResolveConvictionReviewProcedure,
+			connect.WithSchema(msgMethods.ByName("ResolveConvictionReview")),
+			connect.WithClientOptions(opts...),
+		),
+		dismissFreezeCause: connect.NewClient[v1.MsgDismissFreezeCause, v1.MsgDismissFreezeCauseResponse](
+			httpClient,
+			baseURL+MsgDismissFreezeCauseProcedure,
+			connect.WithSchema(msgMethods.ByName("DismissFreezeCause")),
+			connect.WithClientOptions(opts...),
+		),
+		setWorkerServicePause: connect.NewClient[v1.MsgSetWorkerServicePause, v1.MsgSetWorkerServicePauseResponse](
+			httpClient,
+			baseURL+MsgSetWorkerServicePauseProcedure,
+			connect.WithSchema(msgMethods.ByName("SetWorkerServicePause")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -941,6 +984,10 @@ type msgClient struct {
 	challengeDispatchInputMismatch  *connect.Client[v1.MsgChallengeDispatchInputMismatch, v1.MsgChallengeDispatchInputMismatchResponse]
 	claimGatewayFaultPay            *connect.Client[v1.MsgClaimGatewayFaultPay, v1.MsgClaimGatewayFaultPayResponse]
 	decideQuotaRefunds              *connect.Client[v1.MsgDecideQuotaRefunds, v1.MsgDecideQuotaRefundsResponse]
+	resolveSettlementReview         *connect.Client[v1.MsgResolveSettlementReview, v1.MsgResolveSettlementReviewResponse]
+	resolveConvictionReview         *connect.Client[v1.MsgResolveConvictionReview, v1.MsgResolveConvictionReviewResponse]
+	dismissFreezeCause              *connect.Client[v1.MsgDismissFreezeCause, v1.MsgDismissFreezeCauseResponse]
+	setWorkerServicePause           *connect.Client[v1.MsgSetWorkerServicePause, v1.MsgSetWorkerServicePauseResponse]
 }
 
 // UpdateTaskParams calls task.v1.Msg.UpdateTaskParams.
@@ -1318,6 +1365,26 @@ func (c *msgClient) DecideQuotaRefunds(ctx context.Context, req *connect.Request
 	return c.decideQuotaRefunds.CallUnary(ctx, req)
 }
 
+// ResolveSettlementReview calls task.v1.Msg.ResolveSettlementReview.
+func (c *msgClient) ResolveSettlementReview(ctx context.Context, req *connect.Request[v1.MsgResolveSettlementReview]) (*connect.Response[v1.MsgResolveSettlementReviewResponse], error) {
+	return c.resolveSettlementReview.CallUnary(ctx, req)
+}
+
+// ResolveConvictionReview calls task.v1.Msg.ResolveConvictionReview.
+func (c *msgClient) ResolveConvictionReview(ctx context.Context, req *connect.Request[v1.MsgResolveConvictionReview]) (*connect.Response[v1.MsgResolveConvictionReviewResponse], error) {
+	return c.resolveConvictionReview.CallUnary(ctx, req)
+}
+
+// DismissFreezeCause calls task.v1.Msg.DismissFreezeCause.
+func (c *msgClient) DismissFreezeCause(ctx context.Context, req *connect.Request[v1.MsgDismissFreezeCause]) (*connect.Response[v1.MsgDismissFreezeCauseResponse], error) {
+	return c.dismissFreezeCause.CallUnary(ctx, req)
+}
+
+// SetWorkerServicePause calls task.v1.Msg.SetWorkerServicePause.
+func (c *msgClient) SetWorkerServicePause(ctx context.Context, req *connect.Request[v1.MsgSetWorkerServicePause]) (*connect.Response[v1.MsgSetWorkerServicePauseResponse], error) {
+	return c.setWorkerServicePause.CallUnary(ctx, req)
+}
+
 // MsgHandler is an implementation of the task.v1.Msg service.
 type MsgHandler interface {
 	// UpdateTaskParams applies one governance Task params version.
@@ -1481,6 +1548,14 @@ type MsgHandler interface {
 	ClaimGatewayFaultPay(context.Context, *connect.Request[v1.MsgClaimGatewayFaultPay]) (*connect.Response[v1.MsgClaimGatewayFaultPayResponse], error)
 	// DecideQuotaRefunds decides refunds the chain could not; signed by governance.
 	DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error)
+	// ResolveSettlementReview decides where the money of reviewed orders goes.
+	ResolveSettlementReview(context.Context, *connect.Request[v1.MsgResolveSettlementReview]) (*connect.Response[v1.MsgResolveSettlementReviewResponse], error)
+	// ResolveConvictionReview decides whether sporadic hits are a confirmed cheat.
+	ResolveConvictionReview(context.Context, *connect.Request[v1.MsgResolveConvictionReview]) (*connect.Response[v1.MsgResolveConvictionReviewResponse], error)
+	// DismissFreezeCause closes a cause of a freeze as a mistake.
+	DismissFreezeCause(context.Context, *connect.Request[v1.MsgDismissFreezeCause]) (*connect.Response[v1.MsgDismissFreezeCauseResponse], error)
+	// SetWorkerServicePause lets a Worker stop or resume taking orders.
+	SetWorkerServicePause(context.Context, *connect.Request[v1.MsgSetWorkerServicePause]) (*connect.Response[v1.MsgSetWorkerServicePauseResponse], error)
 }
 
 // NewMsgHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1940,6 +2015,30 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 		connect.WithSchema(msgMethods.ByName("DecideQuotaRefunds")),
 		connect.WithHandlerOptions(opts...),
 	)
+	msgResolveSettlementReviewHandler := connect.NewUnaryHandler(
+		MsgResolveSettlementReviewProcedure,
+		svc.ResolveSettlementReview,
+		connect.WithSchema(msgMethods.ByName("ResolveSettlementReview")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgResolveConvictionReviewHandler := connect.NewUnaryHandler(
+		MsgResolveConvictionReviewProcedure,
+		svc.ResolveConvictionReview,
+		connect.WithSchema(msgMethods.ByName("ResolveConvictionReview")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgDismissFreezeCauseHandler := connect.NewUnaryHandler(
+		MsgDismissFreezeCauseProcedure,
+		svc.DismissFreezeCause,
+		connect.WithSchema(msgMethods.ByName("DismissFreezeCause")),
+		connect.WithHandlerOptions(opts...),
+	)
+	msgSetWorkerServicePauseHandler := connect.NewUnaryHandler(
+		MsgSetWorkerServicePauseProcedure,
+		svc.SetWorkerServicePause,
+		connect.WithSchema(msgMethods.ByName("SetWorkerServicePause")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/task.v1.Msg/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MsgUpdateTaskParamsProcedure:
@@ -2092,6 +2191,14 @@ func NewMsgHandler(svc MsgHandler, opts ...connect.HandlerOption) (string, http.
 			msgClaimGatewayFaultPayHandler.ServeHTTP(w, r)
 		case MsgDecideQuotaRefundsProcedure:
 			msgDecideQuotaRefundsHandler.ServeHTTP(w, r)
+		case MsgResolveSettlementReviewProcedure:
+			msgResolveSettlementReviewHandler.ServeHTTP(w, r)
+		case MsgResolveConvictionReviewProcedure:
+			msgResolveConvictionReviewHandler.ServeHTTP(w, r)
+		case MsgDismissFreezeCauseProcedure:
+			msgDismissFreezeCauseHandler.ServeHTTP(w, r)
+		case MsgSetWorkerServicePauseProcedure:
+			msgSetWorkerServicePauseHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2399,4 +2506,20 @@ func (UnimplementedMsgHandler) ClaimGatewayFaultPay(context.Context, *connect.Re
 
 func (UnimplementedMsgHandler) DecideQuotaRefunds(context.Context, *connect.Request[v1.MsgDecideQuotaRefunds]) (*connect.Response[v1.MsgDecideQuotaRefundsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.DecideQuotaRefunds is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ResolveSettlementReview(context.Context, *connect.Request[v1.MsgResolveSettlementReview]) (*connect.Response[v1.MsgResolveSettlementReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ResolveSettlementReview is not implemented"))
+}
+
+func (UnimplementedMsgHandler) ResolveConvictionReview(context.Context, *connect.Request[v1.MsgResolveConvictionReview]) (*connect.Response[v1.MsgResolveConvictionReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.ResolveConvictionReview is not implemented"))
+}
+
+func (UnimplementedMsgHandler) DismissFreezeCause(context.Context, *connect.Request[v1.MsgDismissFreezeCause]) (*connect.Response[v1.MsgDismissFreezeCauseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.DismissFreezeCause is not implemented"))
+}
+
+func (UnimplementedMsgHandler) SetWorkerServicePause(context.Context, *connect.Request[v1.MsgSetWorkerServicePause]) (*connect.Response[v1.MsgSetWorkerServicePauseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("task.v1.Msg.SetWorkerServicePause is not implemented"))
 }
