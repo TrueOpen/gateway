@@ -16,10 +16,10 @@ func TestNodeOrderAttribute(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		refused = "attribute trueopen-chain-nodes refused, the chain nodes keep the order of the image: it must name each of the 4 nodes of the image once"
+		refused = "attribute trueopen-chain-nodes refused, the chain nodes keep the order of the image: it must name each of the 3 nodes of the image once"
 		unread  = "attribute trueopen-chain-nodes not read, the chain nodes keep the order of the image: instance attribute trueopen-chain-nodes"
 	)
-	asBuilt := []string{"primary", "backup-1", "backup-2", "backup-3"}
+	asBuilt := []string{"query-1", "query-2", "query-3"}
 	for name, tc := range map[string]struct {
 		status int
 		value  string
@@ -27,14 +27,14 @@ func TestNodeOrderAttribute(t *testing.T) {
 		logged string
 	}{
 		"missing":      {http.StatusNotFound, "", asBuilt, ""},
-		"other order":  {http.StatusOK, "backup-2, backup-1,primary,backup-3\n", []string{"backup-2", "backup-1", "primary", "backup-3"}, ""},
-		"as built":     {http.StatusOK, "primary,backup-1,backup-2,backup-3", asBuilt, ""},
+		"other order":  {http.StatusOK, "query-3, query-2,query-1\n", []string{"query-3", "query-2", "query-1"}, ""},
+		"as built":     {http.StatusOK, "query-1,query-2,query-3", asBuilt, ""},
 		"empty":        {http.StatusOK, "", asBuilt, refused},
-		"one left out": {http.StatusOK, "backup-2,backup-1,primary", asBuilt, refused},
-		"one twice":    {http.StatusOK, "backup-2,backup-2,primary,backup-3", asBuilt, refused},
-		"one too many": {http.StatusOK, "backup-2,backup-1,primary,backup-3,primary", asBuilt, refused},
-		"own node":     {http.StatusOK, "hunter2,backup-1,backup-2,backup-3", asBuilt, refused},
-		"address":      {http.StatusOK, "hunter2:9443,primary,backup-1,backup-2,backup-3", asBuilt, refused},
+		"one left out": {http.StatusOK, "query-2,query-1", asBuilt, refused},
+		"one twice":    {http.StatusOK, "query-2,query-2,query-1", asBuilt, refused},
+		"one too many": {http.StatusOK, "query-2,query-1,query-3,query-1", asBuilt, refused},
+		"own node":     {http.StatusOK, "hunter2,query-2,query-3", asBuilt, refused},
+		"address":      {http.StatusOK, "hunter2:9443,query-1,query-2,query-3", asBuilt, refused},
 		"too long":     {http.StatusOK, strings.Repeat("hunter2,", 200), asBuilt, unread + " is longer than 1024 bytes"},
 		"no access":    {http.StatusForbidden, "hunter2", asBuilt, unread + ": HTTP 403"},
 	} {
