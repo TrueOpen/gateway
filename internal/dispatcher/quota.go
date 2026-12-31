@@ -38,6 +38,12 @@ type quotaReconciler interface {
 	Reconcile(orderKey string, value uint64, ratchetOnly bool)
 }
 
+// quotaRefusals is implemented by workerquota.Ledger: a Worker's figure is read again after the
+// chain refused a record of it.
+type quotaRefusals interface {
+	Refused(operator string)
+}
+
 type trackedQuotaTask struct {
 	key              string
 	orderKey         string
@@ -122,7 +128,7 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 	if !stakeless && resVal < fullVal {
 		if checker, ok := d.cfg.Quota.(quotaChecker); ok && checker != nil {
 			probe := checker.Check(ctx, operator, orderKey, resVal)
-			if probe.Known && !probe.Facts.Paused && probe.Facts.Enforced && probe.Facts.Remaining < fullVal {
+			if probe.Known && !probe.Facts.Paused && probe.Reason != workerquota.ReasonFreezeLimit && probe.Facts.Enforced && probe.Facts.Remaining < fullVal {
 				d.log.Info("dispatch member's remaining on-chain quota is below the order's full value; ticket times out unsent",
 					"operator", operator, "period", probe.Facts.Period, "quota", probe.Facts.Quota,
 					"remaining", probe.Facts.Remaining, "full_order_value", fullVal)
@@ -131,6 +137,13 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 		}
 	}
 	dec := d.cfg.Quota.Admit(ctx, operator, orderKey, resVal, hold)
+	if stakeless && dec.Reason == workerquota.ReasonQuota {
+		// Under stakeless admission, period quota overflow is allowed at record time in every
+		// pass; never emit an unsent TIMEOUT (which would count as a reject and drop the Worker
+		// from later passes) if quota runs out mid-round. The order holds no value then, but it
+		// is one more open order of the Worker.
+		dec = d.cfg.Quota.Admit(ctx, operator, orderKey, 0, hold)
+	}
 	switch {
 	case dec.OK:
 		if !dec.Known {
@@ -138,18 +151,17 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 		}
 		return ""
 	case dec.Reason == workerquota.ReasonPaused:
-		d.log.Info("dispatch member is paused on chain; ticket times out unsent", "operator", operator, "pause_reasons", dec.Facts.PauseReasons)
+		d.log.Info("dispatch member is paused on chain; ticket times out unsent", "operator", operator,
+			"pause_reasons", dec.Facts.PauseReasons, "pause_reason_names", workerquota.PauseReasonNames(dec.Facts.PauseReasons))
 		return opsmetrics.SkipWorkerPaused
+	case dec.Reason == workerquota.ReasonFreezeLimit:
+		d.log.Info("dispatch member has all the open orders it may have during its freeze or review; ticket times out unsent", "operator", operator,
+			"freeze_inflight_cap", dec.Facts.FreezeCap, "open_orders", dec.Facts.FreezeOrders, "held_here", dec.LocalOrders)
+		return opsmetrics.SkipWorkerFreezeLimit
 	case dec.Reason == workerquota.ReasonExpired:
 		d.log.Warn("Worker quota and pause state cannot be read and the last figure is too old; ticket times out unsent", "operator", operator)
 		return opsmetrics.SkipWorkerQuotaUnknown
 	default:
-		if stakeless {
-			// Under stakeless admission, period quota overflow is allowed at record time in every
-			// pass; never emit an unsent TIMEOUT (which would count as a reject and drop the
-			// Worker from later passes) if quota runs out mid-round.
-			return ""
-		}
 		d.log.Info("dispatch member has no order quota left for this order; ticket times out unsent", "operator", operator,
 			"period", dec.Facts.Period, "quota", dec.Facts.Quota, "remaining", dec.Facts.Remaining, "held_here", dec.Local)
 		return opsmetrics.SkipWorkerQuota
@@ -159,6 +171,13 @@ func (d *Dispatcher) quotaSkip(ctx context.Context, o *order, operator string, h
 func (d *Dispatcher) quotaRelease(st *orderState) {
 	if d.cfg.Quota != nil {
 		d.cfg.Quota.Release(stateKey(st.SessionID, st.Sequence))
+	}
+}
+
+// quotaRefused has the figure of the Worker that won the order read again.
+func (d *Dispatcher) quotaRefused(operator string) {
+	if q, ok := d.cfg.Quota.(quotaRefusals); ok && q != nil {
+		q.Refused(operator)
 	}
 }
 

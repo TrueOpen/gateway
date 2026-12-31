@@ -225,13 +225,16 @@ dispatch:
   gpu_hard_block_min_samples: 20
   gpu_hard_block_min_candidates: 10
   # How long a Worker's order quota and pause state read from the chain are used before they are
-  # read again. A Worker the chain paused for dispatch (late audit submission pending, unbonding,
-  # jailed), or whose remaining quota of the settlement period does not cover the order, gets a
-  # ticket that times out unsent. So does a Worker whose effective bond is below the chain's
+  # read again. A Worker the chain paused for dispatch, whatever the reason, or whose remaining
+  # quota of the settlement period does not cover the order, gets a ticket that times out unsent.
+  # So does a Worker whose effective bond is below the chain's
   # Worker bond floor of the order's Profile resource tier (Hub parameter
   # worker_bond_floor_by_tier, read every 30 s). 0 turns the checks off; a chain without Worker
   # quotas or floors changes nothing. The figures in use are published under worker_quota in
   # /v1/dispatch/stats; skips are counted as worker_paused, worker_quota and worker_bond_floor.
+  # While the pay of a Worker is frozen or under review, it gets no ticket either once it has the
+  # chain's freeze_inflight_cap of open orders (worker_freeze_limit). When that cannot be read the
+  # order is offered and the chain decides.
   # While the chain cannot be read the last figures are used for up to 10 blocks (in time, 10 of
   # chain.tx_confirm.block_interval); then the Worker gets no ticket until it can be read again
   # (worker_quota_unknown, worker_bond_unknown).

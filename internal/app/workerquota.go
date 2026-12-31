@@ -43,7 +43,16 @@ func workerQuota(deps orderDispatchDeps, od *orderDispatch) (dispatcher.Quota, d
 	if !ok {
 		return nil, nil, floor
 	}
-	od.Quota = workerquota.New(quotaSource{reader}, workerquota.Options{Refresh: refresh, MaxAge: maxAge, Head: od.chainHead})
+	source := quotaSource{chain: reader}
+	// Orders and the freeze rule are the Task Chain's.
+	tasks := deps.TaskChain
+	if tasks == nil {
+		tasks = chain
+	}
+	if freezes, ok := tasks.(chaincli.WorkerFreezeReader); ok {
+		source.freeze = &workerFreezeLimit{chain: freezes, log: deps.Log}
+	}
+	od.Quota = workerquota.New(source, workerquota.Options{Refresh: refresh, MaxAge: maxAge, Head: od.chainHead})
 	return od.Quota, &profilePricing{chain: chain, ratios: map[string]uint32{}}, floor
 }
 
@@ -469,7 +478,11 @@ func (od *orderDispatch) workerQuotaViews() func() []workerquota.View {
 }
 
 // quotaSource adapts the chain client to the ledger.
-type quotaSource struct{ chain chaincli.WorkerQuotaReader }
+type quotaSource struct {
+	chain chaincli.WorkerQuotaReader
+	// freeze is nil when the chain client cannot read it.
+	freeze *workerFreezeLimit
+}
 
 func (s quotaSource) WorkerQuota(ctx context.Context, operator string) (workerquota.Facts, error) {
 	q, err := s.chain.QueryWorkerQuota(ctx, operator)
@@ -479,10 +492,14 @@ func (s quotaSource) WorkerQuota(ctx context.Context, operator string) (workerqu
 	if err != nil {
 		return workerquota.Facts{}, err
 	}
-	return workerquota.Facts{
+	facts := workerquota.Facts{
 		Period: q.Period, Quota: q.Quota, ReservedValue: q.ReservedValue, SettledValue: q.SettledValue, Remaining: q.Remaining,
 		Enforced: q.Enforced, Paused: q.DispatchPaused, PauseReasons: q.PauseReasons,
-	}, nil
+	}
+	if !facts.Paused {
+		s.freeze.fill(ctx, operator, &facts)
+	}
+	return facts, nil
 }
 
 // profilePricing reads PricingProfile.verify_ratio_bps of a Profile version once: a registered
