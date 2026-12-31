@@ -144,8 +144,12 @@ type GenesisState struct {
 	// the open tasks whose Worker's receipt was refused and recorded, ascending.
 	WorkerRefusedReceiptCounts []*WorkerRefusedReceiptCountState `protobuf:"bytes,128,rep,name=worker_refused_receipt_counts,json=workerRefusedReceiptCounts,proto3" json:"worker_refused_receipt_counts,omitempty"`
 	RefusedReceiptTaskIds      [][]byte                          `protobuf:"bytes,129,rep,name=refused_receipt_task_ids,json=refusedReceiptTaskIds,proto3" json:"refused_receipt_task_ids,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// Unset on a chain that never had fault_pause_rules.
+	FaultPauses *FaultPauseGenesisState `protobuf:"bytes,131,opt,name=fault_pauses,json=faultPauses,proto3" json:"fault_pauses,omitempty"`
+	// Unset on a chain whose freeze_rule is 0.
+	Freeze        *FreezeGenesisState `protobuf:"bytes,132,opt,name=freeze,proto3" json:"freeze,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GenesisState) Reset() {
@@ -759,6 +763,20 @@ func (x *GenesisState) GetRefusedReceiptTaskIds() [][]byte {
 	return nil
 }
 
+func (x *GenesisState) GetFaultPauses() *FaultPauseGenesisState {
+	if x != nil {
+		return x.FaultPauses
+	}
+	return nil
+}
+
+func (x *GenesisState) GetFreeze() *FreezeGenesisState {
+	if x != nil {
+		return x.Freeze
+	}
+	return nil
+}
+
 // TaskParamsHistoryState retains one superseded parameter body. Version zero
 // may name the chain's initial parameter set. Heights can coincide when several
 // governance updates execute in one block; the highest version wins at that H.
@@ -894,7 +912,7 @@ var File_task_v1_genesis_proto protoreflect.FileDescriptor
 
 const file_task_v1_genesis_proto_rawDesc = "" +
 	"\n" +
-	"\x15task/v1/genesis.proto\x12\atask.v1\x1a\x14task/v1/anchor.proto\x1a\x1atask/v1/anchor_panel.proto\x1a\x18task/v1/assignment.proto\x1a\x17task/v1/challenge.proto\x1a\x15task/v1/cleanup.proto\x1a\x14task/v1/commit.proto\x1a\x1ctask/v1/dispatch_state.proto\x1a\x1btask/v1/epoch_summary.proto\x1a\x16task/v1/evidence.proto\x1a\x18task/v1/fee_rule_5.proto\x1a\x1btask/v1/infer_receipt.proto\x1a\x19task/v1/open_verify.proto\x1a\x14task/v1/params.proto\x1a\x15task/v1/penalty.proto\x1a\x14task/v1/result.proto\x1a\x15task/v1/session.proto\x1a\x18task/v1/settlement.proto\x1a\x1ctask/v1/timeout_bucket.proto\x1a\x16task/v1/v1_audit.proto\x1a\x1ctask/v1/v1_consequence.proto\x1a\x18task/v1/v1_recheck.proto\x1a\x17task/v1/v1_wiring.proto\x1a\x1ctask/v1/value_evidence.proto\"\xc87\n" +
+	"\x15task/v1/genesis.proto\x12\atask.v1\x1a\x14task/v1/anchor.proto\x1a\x1atask/v1/anchor_panel.proto\x1a\x18task/v1/assignment.proto\x1a\x17task/v1/challenge.proto\x1a\x15task/v1/cleanup.proto\x1a\x14task/v1/commit.proto\x1a\x1ctask/v1/dispatch_state.proto\x1a\x1btask/v1/epoch_summary.proto\x1a\x16task/v1/evidence.proto\x1a\x19task/v1/fault_pause.proto\x1a\x18task/v1/fee_rule_5.proto\x1a\x1btask/v1/infer_receipt.proto\x1a\x19task/v1/open_verify.proto\x1a\x14task/v1/params.proto\x1a\x15task/v1/penalty.proto\x1a\x14task/v1/result.proto\x1a\x15task/v1/session.proto\x1a\x18task/v1/settlement.proto\x1a\x1ctask/v1/timeout_bucket.proto\x1a\x16task/v1/v1_audit.proto\x1a\x1ctask/v1/v1_consequence.proto\x1a\x17task/v1/v1_freeze.proto\x1a\x18task/v1/v1_recheck.proto\x1a\x17task/v1/v1_wiring.proto\x1a\x1ctask/v1/value_evidence.proto\"\xc38\n" +
 	"\fGenesisState\x12-\n" +
 	"\x06params\x18\x01 \x01(\v2\x15.task.v1.TaskParamsV1R\x06params\x12=\n" +
 	"\vparams_meta\x18\x02 \x01(\v2\x1c.task.v1.TaskParamsMetaStateR\n" +
@@ -982,7 +1000,9 @@ const file_task_v1_genesis_proto_rawDesc = "" +
 	"\x16gateway_receipt_counts\x18~ \x03(\v2!.task.v1.GatewayReceiptCountStateR\x14gatewayReceiptCounts\x126\n" +
 	"\arecheck\x18\x7f \x01(\v2\x1c.task.v1.RecheckGenesisStateR\arecheck\x12k\n" +
 	"\x1dworker_refused_receipt_counts\x18\x80\x01 \x03(\v2'.task.v1.WorkerRefusedReceiptCountStateR\x1aworkerRefusedReceiptCounts\x128\n" +
-	"\x18refused_receipt_task_ids\x18\x81\x01 \x03(\fR\x15refusedReceiptTaskIdsJ\x04\b\x16\x10\x17R\x19assignment_candidate_sets\"\xc2\x01\n" +
+	"\x18refused_receipt_task_ids\x18\x81\x01 \x03(\fR\x15refusedReceiptTaskIds\x12C\n" +
+	"\ffault_pauses\x18\x83\x01 \x01(\v2\x1f.task.v1.FaultPauseGenesisStateR\vfaultPauses\x124\n" +
+	"\x06freeze\x18\x84\x01 \x01(\v2\x1b.task.v1.FreezeGenesisStateR\x06freezeJ\x04\b\x16\x10\x17R\x19assignment_candidate_sets\"\xc2\x01\n" +
 	"\x16TaskParamsHistoryState\x12%\n" +
 	"\x0eparams_version\x18\x01 \x01(\x04R\rparamsVersion\x12-\n" +
 	"\x06params\x18\x02 \x01(\v2\x15.task.v1.TaskParamsV1R\x06params\x12%\n" +
@@ -1086,6 +1106,8 @@ var file_task_v1_genesis_proto_goTypes = []any{
 	(*GatewayReceiptCountState)(nil),                 // 77: task.v1.GatewayReceiptCountState
 	(*RecheckGenesisState)(nil),                      // 78: task.v1.RecheckGenesisState
 	(*WorkerRefusedReceiptCountState)(nil),           // 79: task.v1.WorkerRefusedReceiptCountState
+	(*FaultPauseGenesisState)(nil),                   // 80: task.v1.FaultPauseGenesisState
+	(*FreezeGenesisState)(nil),                       // 81: task.v1.FreezeGenesisState
 }
 var file_task_v1_genesis_proto_depIdxs = []int32{
 	3,  // 0: task.v1.GenesisState.params:type_name -> task.v1.TaskParamsV1
@@ -1169,12 +1191,14 @@ var file_task_v1_genesis_proto_depIdxs = []int32{
 	77, // 78: task.v1.GenesisState.gateway_receipt_counts:type_name -> task.v1.GatewayReceiptCountState
 	78, // 79: task.v1.GenesisState.recheck:type_name -> task.v1.RecheckGenesisState
 	79, // 80: task.v1.GenesisState.worker_refused_receipt_counts:type_name -> task.v1.WorkerRefusedReceiptCountState
-	3,  // 81: task.v1.TaskParamsHistoryState.params:type_name -> task.v1.TaskParamsV1
-	82, // [82:82] is the sub-list for method output_type
-	82, // [82:82] is the sub-list for method input_type
-	82, // [82:82] is the sub-list for extension type_name
-	82, // [82:82] is the sub-list for extension extendee
-	0,  // [0:82] is the sub-list for field type_name
+	80, // 81: task.v1.GenesisState.fault_pauses:type_name -> task.v1.FaultPauseGenesisState
+	81, // 82: task.v1.GenesisState.freeze:type_name -> task.v1.FreezeGenesisState
+	3,  // 83: task.v1.TaskParamsHistoryState.params:type_name -> task.v1.TaskParamsV1
+	84, // [84:84] is the sub-list for method output_type
+	84, // [84:84] is the sub-list for method input_type
+	84, // [84:84] is the sub-list for extension type_name
+	84, // [84:84] is the sub-list for extension extendee
+	0,  // [0:84] is the sub-list for field type_name
 }
 
 func init() { file_task_v1_genesis_proto_init() }
@@ -1191,6 +1215,7 @@ func file_task_v1_genesis_proto_init() {
 	file_task_v1_dispatch_state_proto_init()
 	file_task_v1_epoch_summary_proto_init()
 	file_task_v1_evidence_proto_init()
+	file_task_v1_fault_pause_proto_init()
 	file_task_v1_fee_rule_5_proto_init()
 	file_task_v1_infer_receipt_proto_init()
 	file_task_v1_open_verify_proto_init()
@@ -1202,6 +1227,7 @@ func file_task_v1_genesis_proto_init() {
 	file_task_v1_timeout_bucket_proto_init()
 	file_task_v1_v1_audit_proto_init()
 	file_task_v1_v1_consequence_proto_init()
+	file_task_v1_v1_freeze_proto_init()
 	file_task_v1_v1_recheck_proto_init()
 	file_task_v1_v1_wiring_proto_init()
 	file_task_v1_value_evidence_proto_init()

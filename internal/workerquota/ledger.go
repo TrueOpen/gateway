@@ -6,8 +6,10 @@
 // record time that it cannot be recorded, after the Worker accepted it. The ledger avoids that: it
 // reads the chain's figure, subtracts the value of the orders this Builder has out for the Worker
 // and not yet recorded, and tells the dispatcher whether one more order fits. It also carries the
-// chain's pause flag (late submission pending, unbonding, jailed): a paused Worker is offered
-// nothing.
+// chain's pause flag: a paused Worker is offered nothing, whatever the reason.
+//
+// While the pay of a Worker is frozen or under review, the chain records only a limited number of
+// open orders for it (freeze_inflight_cap). The orders out here count towards that number too.
 //
 // A reservation is held per order, not per ticket: an order has one ticket out at a time, so
 // admitting the order's next candidate replaces the reservation of the previous one. Every
@@ -26,6 +28,7 @@ package workerquota
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -44,7 +47,37 @@ const (
 	PauseLateSubmission uint32 = 1
 	PauseUnbonding      uint32 = 2
 	PauseJailed         uint32 = 4
+	// PausePendingPenalty: a penalty waits for its execution.
+	PausePendingPenalty uint32 = 8
+	// PauseLateFaults: paused after faults of being late.
+	PauseLateFaults uint32 = 16
+	// PauseFreezeEnding: the pay of the Worker is frozen and the end of the freeze is near.
+	PauseFreezeEnding uint32 = 32
+	// PauseByWorker: stopped by the Worker itself.
+	PauseByWorker uint32 = 64
 )
+
+// PauseReasonNames spells the pause bits, in bit order; a bit without a name is given as its number.
+func PauseReasonNames(bits uint32) []string {
+	var out []string
+	for _, r := range []struct {
+		bit  uint32
+		name string
+	}{
+		{PauseLateSubmission, "late_submission"}, {PauseUnbonding, "unbonding"}, {PauseJailed, "jailed"},
+		{PausePendingPenalty, "pending_penalty"}, {PauseLateFaults, "late_faults"},
+		{PauseFreezeEnding, "freeze_ending"}, {PauseByWorker, "stopped_by_worker"},
+	} {
+		if bits&r.bit != 0 {
+			out = append(out, r.name)
+			bits &^= r.bit
+		}
+	}
+	if bits != 0 {
+		out = append(out, fmt.Sprintf("unknown(%d)", bits))
+	}
+	return out
+}
 
 // Facts is the chain's answer for one Worker (hub.v1.Query/WorkerQuota).
 type Facts struct {
@@ -57,6 +90,11 @@ type Facts struct {
 	Enforced     bool
 	Paused       bool
 	PauseReasons uint32
+	// FreezeCap is freeze_inflight_cap while the pay of the Worker is frozen or under review, and
+	// FreezeOrders the open orders the chain counts towards it. 0 is no such limit, or one that
+	// could not be read.
+	FreezeCap    uint32
+	FreezeOrders uint32
 }
 
 // Source reads a Worker's quota from the chain.
@@ -69,6 +107,8 @@ const (
 	ReasonNone   = ""
 	ReasonPaused = "paused"
 	ReasonQuota  = "quota"
+	// ReasonFreezeLimit: the Worker has all the open orders it may have during its freeze or review.
+	ReasonFreezeLimit = "freeze_limit"
 	// ReasonExpired: the last figure is older than the limit and the chain does not answer.
 	ReasonExpired = "expired"
 )
@@ -81,8 +121,10 @@ type Decision struct {
 	// never was one, and refused (ReasonExpired) when the last one is too old.
 	Known bool
 	Facts Facts
-	// Local is the value this Builder has out for the Worker, this order excluded.
-	Local uint64
+	// Local is the value this Builder has out for the Worker, this order excluded; LocalOrders is
+	// the number of those orders.
+	Local       uint64
+	LocalOrders uint64
 }
 
 // Options tune the ledger.
@@ -130,6 +172,9 @@ type Ledger struct {
 	facts            map[string]cached
 	res              map[string]*reservation // by order key
 	unsupportedUntil time.Time
+	// refusedAt is when the chain last refused a record of a Worker. A figure read before that is
+	// read again; see Refused.
+	refusedAt map[string]time.Time
 }
 
 // New returns a ledger reading from src. A nil src yields a ledger that admits everything.
@@ -146,7 +191,7 @@ func New(src Source, opts Options) *Ledger {
 	if opts.Head == nil {
 		opts.Head = func() uint64 { return 0 }
 	}
-	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}}
+	return &Ledger{src: src, opts: opts, facts: map[string]cached{}, res: map[string]*reservation{}, refusedAt: map[string]time.Time{}}
 }
 
 // Admit decides whether the order orderKey of value may be offered to operator and, when it may,
@@ -165,7 +210,8 @@ func (l *Ledger) Admit(ctx context.Context, operator, orderKey string, value uin
 	defer l.mu.Unlock()
 	delete(l.res, orderKey)
 	l.expireLocked(now)
-	d := Decision{Known: known, Facts: facts, Local: l.localLocked(operator)}
+	d := Decision{Known: known, Facts: facts}
+	d.Local, d.LocalOrders = l.localLocked(operator)
 	if expired {
 		d.Reason = ReasonExpired
 		return d
@@ -175,23 +221,25 @@ func (l *Ledger) Admit(ctx context.Context, operator, orderKey string, value uin
 		l.res[orderKey] = &reservation{operator: operator, value: value, until: now.Add(hold)}
 		return d
 	}
-	if facts.Paused {
-		d.Reason = ReasonPaused
+	if d.Reason = d.refusal(value); d.Reason != ReasonNone {
 		return d
-	}
-	if facts.Enforced {
-		left := uint64(0)
-		if facts.Remaining > d.Local {
-			left = facts.Remaining - d.Local
-		}
-		if value > left {
-			d.Reason = ReasonQuota
-			return d
-		}
 	}
 	d.OK = true
 	l.res[orderKey] = &reservation{operator: operator, value: value, until: now.Add(hold)}
 	return d
+}
+
+// refusal is why the chain's figure and the orders out here leave no room for an order of value.
+func (d Decision) refusal(value uint64) string {
+	switch f := d.Facts; {
+	case f.Paused:
+		return ReasonPaused
+	case f.FreezeCap != 0 && uint64(f.FreezeOrders)+d.LocalOrders >= uint64(f.FreezeCap):
+		return ReasonFreezeLimit
+	case f.Enforced && value > f.Remaining-min(d.Local, f.Remaining):
+		return ReasonQuota
+	}
+	return ReasonNone
 }
 
 // Check evaluates the same chain quota and pause state as Admit without modifying any local
@@ -207,11 +255,12 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.expireLocked(now)
-	local := l.localLocked(operator)
-	if r, ok := l.res[orderKey]; ok && r.operator == operator && r.value <= local {
-		local -= r.value
+	d := Decision{Known: known, Facts: facts}
+	d.Local, d.LocalOrders = l.localLocked(operator)
+	if r, ok := l.res[orderKey]; ok && r.operator == operator && r.value <= d.Local {
+		d.Local -= r.value
+		d.LocalOrders--
 	}
-	d := Decision{Known: known, Facts: facts, Local: local}
 	if expired {
 		d.Reason = ReasonExpired
 		return d
@@ -220,19 +269,8 @@ func (l *Ledger) Check(ctx context.Context, operator, orderKey string, value uin
 		d.OK = true
 		return d
 	}
-	if facts.Paused {
-		d.Reason = ReasonPaused
+	if d.Reason = d.refusal(value); d.Reason != ReasonNone {
 		return d
-	}
-	if facts.Enforced {
-		left := uint64(0)
-		if facts.Remaining > d.Local {
-			left = facts.Remaining - d.Local
-		}
-		if value > left {
-			d.Reason = ReasonQuota
-			return d
-		}
 	}
 	d.OK = true
 	return d
@@ -260,6 +298,18 @@ func (l *Ledger) Release(orderKey string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.res, orderKey)
+}
+
+// Refused notes that the chain refused a record of operator: its figure is read again before the
+// next offer. Without that the order, sent again, could be offered on the figure that led to the
+// refusal. When the chain does not answer, the earlier figure stays in use as for every read.
+func (l *Ledger) Refused(operator string) {
+	if l == nil || l.src == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refusedAt[operator] = l.opts.Now()
 }
 
 // Settle marks the order as recorded on chain. Its value stays reserved here until the chain's
@@ -305,6 +355,8 @@ type View struct {
 	ChainReserved uint64 `json:"chain_reserved"`
 	Remaining     uint64 `json:"remaining"`
 	LocalReserved uint64 `json:"local_reserved"`
+	FreezeCap     uint32 `json:"freeze_cap"`
+	FreezeOrders  uint32 `json:"freeze_orders"`
 	Paused        bool   `json:"paused"`
 	PauseReasons  uint32 `json:"pause_reasons"`
 	AgeMs         int64  `json:"age_ms"`
@@ -324,8 +376,10 @@ func (l *Ledger) Snapshot() []View {
 		if !c.known {
 			continue
 		}
+		local, _ := l.localLocked(op)
 		out = append(out, View{Operator: op, Enforced: c.facts.Enforced, Period: c.facts.Period, Quota: c.facts.Quota,
-			ChainReserved: c.facts.ReservedValue, Remaining: c.facts.Remaining, LocalReserved: l.localLocked(op),
+			ChainReserved: c.facts.ReservedValue, Remaining: c.facts.Remaining, LocalReserved: local,
+			FreezeCap: c.facts.FreezeCap, FreezeOrders: c.facts.FreezeOrders,
 			Paused: c.facts.Paused, PauseReasons: c.facts.PauseReasons, AgeMs: now.Sub(c.at).Milliseconds()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Operator < out[j].Operator })
@@ -338,9 +392,10 @@ func (l *Ledger) usable(c cached, now time.Time, height uint64) bool {
 		(c.height == 0 || height <= c.height || height-c.height <= MaxAgeBlocks)
 }
 
-// fresh reports whether c is used without reading the chain again.
-func (l *Ledger) fresh(c cached, now time.Time, height uint64) bool {
-	return now.Sub(c.at) < l.opts.Refresh && l.usable(c, now, height)
+// freshLocked reports whether the figure c of operator is used without reading the chain again.
+func (l *Ledger) freshLocked(operator string, c cached, now time.Time, height uint64) bool {
+	refused, ok := l.refusedAt[operator]
+	return now.Sub(c.at) < l.opts.Refresh && l.usable(c, now, height) && !(ok && !c.start.After(refused))
 }
 
 // read returns the chain's figure for operator, from the cache while it is fresh. expired is set
@@ -352,7 +407,7 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (fact
 		l.mu.Unlock()
 		return Facts{}, true, false // not enforced: an older chain
 	}
-	if c, ok := l.facts[operator]; ok && l.fresh(c, now, height) {
+	if c, ok := l.facts[operator]; ok && l.freshLocked(operator, c, now, height) {
 		l.mu.Unlock()
 		return c.facts, c.known, false
 	}
@@ -360,7 +415,15 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (fact
 
 	var err error
 	var start, at time.Time
-	if ahead, ok := preread.Take[quotaRead](ctx, prereadKey(operator)); ok {
+	ahead, ok := preread.Take[quotaRead](ctx, prereadKey(operator))
+	if ok {
+		// One started before the chain refused a record of the Worker may not count that order.
+		l.mu.Lock()
+		refused, any := l.refusedAt[operator]
+		ok = !any || ahead.Value.start.After(refused)
+		l.mu.Unlock()
+	}
+	if ok {
 		facts, err, start, at = ahead.Value.facts, ahead.Err, ahead.Value.start, ahead.Value.at
 		height = ahead.Value.height
 	} else {
@@ -370,9 +433,9 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (fact
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if c, ok := l.facts[operator]; ok && c.known && err == nil && c.at.After(at) {
-		// Another order's read was answered after this one. The reservations it already counts may
-		// be gone, so the older figure must not be used, nor replace it.
+	if c, ok := l.facts[operator]; ok && c.known && err == nil && c.start.After(start) {
+		// Another order's read began after this one. The reservations it already counts may be
+		// gone, so the older figure must not be used, nor replace it, whichever was answered first.
 		return c.facts, true, false
 	}
 	switch {
@@ -393,6 +456,9 @@ func (l *Ledger) read(ctx context.Context, operator string, now time.Time) (fact
 		return c.facts, true, false
 	}
 	l.facts[operator] = cached{facts: facts, at: at, known: true, start: start, height: height}
+	if start.After(l.refusedAt[operator]) {
+		delete(l.refusedAt, operator)
+	}
 	// Orders the chain recorded before this read began are counted by its answer; one recorded
 	// while the read was in flight may not be, and waits for the next read.
 	for key, r := range l.res {
@@ -421,7 +487,7 @@ func (l *Ledger) Preread(g *preread.Group, operator string) {
 	now, height := l.opts.Now(), l.opts.Head()
 	l.mu.Lock()
 	c, ok := l.facts[operator]
-	fresh := now.Before(l.unsupportedUntil) || ok && l.fresh(c, now, height)
+	fresh := now.Before(l.unsupportedUntil) || ok && l.freshLocked(operator, c, now, height)
 	l.mu.Unlock()
 	if fresh {
 		return
@@ -441,17 +507,19 @@ func (l *Ledger) expireLocked(now time.Time) {
 	}
 }
 
-// localLocked is the value held here for operator and not yet counted by the chain's figure.
-func (l *Ledger) localLocked(operator string) uint64 {
-	var sum uint64
+// localLocked is the value held here for operator and not yet counted by the chain's figure, and
+// the number of its orders.
+func (l *Ledger) localLocked(operator string) (value, orders uint64) {
 	for _, r := range l.res {
 		if r.operator != operator {
 			continue
 		}
-		if sum+r.value < sum {
-			return ^uint64(0)
+		orders++
+		if value+r.value < value {
+			value = ^uint64(0)
+			continue
 		}
-		sum += r.value
+		value += r.value
 	}
-	return sum
+	return value, orders
 }

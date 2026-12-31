@@ -231,7 +231,7 @@ func (s *orderState) winner() *attemptState {
 // order quota left) is counted under that rule, and named only when there is one: waiting for the
 // member to come back does not help such an order.
 func (s *orderState) skipSummary() string {
-	var timedOut, unreachable, rejected, paused, bondFloor, bondMultiple, bondUnknown, quota, quotaUnknown, gateWaits, checksOut int
+	var timedOut, unreachable, rejected, paused, bondFloor, bondMultiple, bondUnknown, quota, freezeLimit, quotaUnknown, gateWaits, checksOut int
 	for i := range s.Rounds {
 		for j := range s.Rounds[i].Attempts {
 			switch a := &s.Rounds[i].Attempts[j]; {
@@ -250,6 +250,8 @@ func (s *orderState) skipSummary() string {
 				bondUnknown++
 			case a.Skip == opsmetrics.SkipWorkerQuota:
 				quota++
+			case a.Skip == opsmetrics.SkipWorkerFreezeLimit:
+				freezeLimit++
 			case a.Skip == opsmetrics.SkipWorkerQuotaUnknown:
 				quotaUnknown++
 			case a.Skip == opsmetrics.SkipOfferGateWait:
@@ -265,7 +267,7 @@ func (s *orderState) skipSummary() string {
 	for _, rule := range []struct {
 		count int
 		name  string
-	}{{paused, "paused on chain"}, {bondFloor, "below the Worker bond floor"}, {bondMultiple, "with a bond below the order's value multiple"}, {bondUnknown, "with a bond the chain did not answer"}, {quota, "without order quota"}, {quotaUnknown, "with an order quota the chain did not answer"}, {gateWaits, "busy past the offer gate wait"}, {checksOut, "with another check order"}} {
+	}{{paused, "paused on chain"}, {bondFloor, "below the Worker bond floor"}, {bondMultiple, "with a bond below the order's value multiple"}, {bondUnknown, "with a bond the chain did not answer"}, {quota, "without order quota"}, {freezeLimit, "at the open order limit of a freeze or review"}, {quotaUnknown, "with an order quota the chain did not answer"}, {gateWaits, "busy past the offer gate wait"}, {checksOut, "with another check order"}} {
 		if rule.count != 0 {
 			summary += fmt.Sprintf(", %d %s", rule.count, rule.name)
 		}

@@ -1,0 +1,80 @@
+syntax = "proto3";
+package task.v1;
+
+import "shared/v1/amount.proto";
+import "shared/v1/common.proto";
+import "task/v1/v1_freeze.proto";
+
+option go_package = "github.com/TrueOpen/nexus/gen/trueopen/task/v1;taskv1";
+
+// MsgResolveSettlementReview decides orders of an open SETTLEMENT case. The signer is
+// settlement_review_authority. A decision is final. It is rejected when the time of
+// the case is over or a penalty took the case over.
+message MsgResolveSettlementReview {
+  string authority = 1;
+  uint64 case_id = 2;
+  SettlementReviewDecisionV1 decision = 3;
+  // At most 64, ascending, all undecided. PAY and FORFEIT are rejected for an order
+  // with billing_unproven. Empty: every order that is still undecided; PAY and
+  // FORFEIT then leave the orders with billing_unproven open.
+  repeated bytes task_ids = 4;
+  string reason = 5;
+}
+
+// MsgResolveSettlementReviewResponse reports what was decided.
+message MsgResolveSettlementReviewResponse {
+  uint64 decided_orders = 1;
+  shared.v1.Amount decided_amount = 2;
+  // Undecided orders that are left.
+  uint64 open_orders = 3;
+}
+
+// MsgResolveConvictionReview decides an open CONVICTION case. The signer is
+// cheat_review_authority.
+message MsgResolveConvictionReview {
+  string authority = 1;
+  uint64 case_id = 2;
+  ConvictionReviewDecisionV1 decision = 3;
+  string reason = 4;
+}
+
+// MsgResolveConvictionReviewResponse returns the pending penalty of a CONVICT.
+message MsgResolveConvictionReviewResponse {
+  uint64 effect_id = 1;
+}
+
+// MsgDismissFreezeCause closes a cause of a freeze as a mistake, with the escalation,
+// the recheck and the material pause it brought. The signer is
+// cheat_review_authority. It says nothing about where money goes. A cause of the kind
+// PENDING_PENALTY is rejected: MsgResolvePendingCheatEffect cancels the penalty.
+message MsgDismissFreezeCause {
+  string authority = 1;
+  string worker = 2;
+  // Of the present freeze, so that a late decision does not reach the next one.
+  uint64 freeze_id = 3;
+  FreezeCauseKindV1 kind = 4;
+  bytes task_id = 5;
+  string reason = 6;
+}
+
+// MsgDismissFreezeCauseResponse reports what is left of the freeze.
+message MsgDismissFreezeCauseResponse {
+  uint32 open_causes = 1;
+  bool unfrozen = 2;
+}
+
+// MsgSetWorkerServicePause lets a Worker stop taking orders, and take them again. The
+// signer is the operator or its current service address. Stopping is rejected during a
+// freeze, an escalation and a review. Orders accepted before are finished as usual.
+message MsgSetWorkerServicePause {
+  string sender_address = 1;
+  string operator_address = 2;
+  bool paused = 3;
+}
+
+// MsgSetWorkerServicePauseResponse reports whether anything changed.
+message MsgSetWorkerServicePauseResponse {
+  shared.v1.MutationStatusV1 status = 1;
+  // ServiceBondState.pause_reasons after the message.
+  uint32 pause_reasons = 2;
+}

@@ -7,6 +7,7 @@ import "task/v1/anchor_panel.proto";
 import "task/v1/fee_rule_5.proto";
 import "task/v1/penalty.proto";
 import "task/v1/query_dispatch.proto";
+import "task/v1/query_freeze.proto";
 import "task/v1/query_session.proto";
 import "task/v1/query_settlement_build.proto";
 import "task/v1/query_task.proto";
@@ -187,6 +188,21 @@ service Query {
   // WorkerRefusedReceipts returns how many receipts of a Worker were refused and
   // recorded, by settlement period in ascending order.
   rpc WorkerRefusedReceipts(QueryWorkerRefusedReceiptsRequest) returns (QueryWorkerRefusedReceiptsResponse);
+  // WorkerFreeze returns whether and why the pay of a Worker is held.
+  rpc WorkerFreeze(QueryWorkerFreezeRequest) returns (QueryWorkerFreezeResponse);
+  // OperatorPauses returns why an operator gets no new work.
+  rpc OperatorPauses(QueryOperatorPausesRequest) returns (QueryOperatorPausesResponse);
+  // SettlementReview returns one review case.
+  rpc SettlementReview(QuerySettlementReviewRequest) returns (QuerySettlementReviewResponse);
+  // SettlementReviews returns the review cases of a status or a Worker.
+  rpc SettlementReviews(QuerySettlementReviewsRequest) returns (QuerySettlementReviewsResponse);
+  // SettlementReviewOrders returns the orders of one review case.
+  rpc SettlementReviewOrders(QuerySettlementReviewOrdersRequest) returns (QuerySettlementReviewOrdersResponse);
+  // OrderPay returns where the money of one order is. NotFound when the chain keeps
+  // nothing of the order.
+  rpc OrderPay(QueryOrderPayRequest) returns (QueryOrderPayResponse);
+  // EvidenceUse says whether the evidence of an order is still needed.
+  rpc EvidenceUse(QueryEvidenceUseRequest) returns (QueryEvidenceUseResponse);
 }
 
 // Fresh Phase 0 has no settlement preview, challenge-id, proof, opening, or

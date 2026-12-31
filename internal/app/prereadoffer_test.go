@@ -265,7 +265,7 @@ func TestReadsAheadRunTogether(t *testing.T) {
 	c.decide(false)
 	c.quota.Release("order")
 	c.expire()
-	c.od.Quota = workerquota.New(quotaSource{c.chain}, workerquota.Options{})
+	c.od.Quota = workerquota.New(quotaSource{chain: c.chain}, workerquota.Options{})
 	c.quota = c.od.Quota
 	c.chain.reads = map[string]int{}
 	var waiting sync.WaitGroup
