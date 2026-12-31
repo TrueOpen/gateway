@@ -74,6 +74,13 @@ type env struct {
 	got   []string
 }
 
+// follows is where each follow started, the most streams open at once and those open now.
+func (c *chain) follows() (from []uint64, maxOpen, open int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.from), c.maxOpen, c.open
+}
+
 // outcomes are the judged rejects so far, "<height> collision" or "<height> reject".
 func (e *env) outcomes() []string {
 	synctest.Wait()
@@ -185,8 +192,8 @@ func TestAnUnreadableChainCountsNothingAndIsCaughtUp(t *testing.T) {
 		e.chain.set(func() { e.chain.fail = nil })
 		time.Sleep(time.Minute)
 		want(t, e, "1000 collision", "1001 reject")
-		if e.chain.from[0] != 990 || e.chain.from[len(e.chain.from)-1] != 990 {
-			t.Fatalf("followed from %v, want the window before the first reject", e.chain.from)
+		if from, _, _ := e.chain.follows(); from[0] != 990 || from[len(from)-1] != 990 {
+			t.Fatalf("followed from %v, want the window before the first reject", from)
 		}
 	})
 	run(t, func(t *testing.T, e *env) { // too long
@@ -204,8 +211,8 @@ func TestAnUnreadableChainCountsNothingAndIsCaughtUp(t *testing.T) {
 		e.chain.set(func() { e.chain.fail = nil })
 		e.block(1500)
 		want(t, e)
-		if len(e.chain.from) != 1 {
-			t.Fatalf("followed %d times, want once", len(e.chain.from))
+		if from, _, _ := e.chain.follows(); len(from) != 1 {
+			t.Fatalf("followed %d times, want once", len(from))
 		}
 	})
 }
@@ -216,8 +223,8 @@ func TestLimits(t *testing.T) {
 			e.Rejected(fmt.Sprintf("%s%d", node, i), 1000)
 		}
 		time.Sleep(time.Second)
-		if e.chain.maxOpen != maxFollowed {
-			t.Fatalf("%d streams, want %d", e.chain.maxOpen, maxFollowed)
+		if _, maxOpen, _ := e.chain.follows(); maxOpen != maxFollowed {
+			t.Fatalf("%d streams, want %d", maxOpen, maxFollowed)
 		}
 		e.block(1010)
 		if got := e.outcomes(); len(got) != maxFollowed {
@@ -225,8 +232,9 @@ func TestLimits(t *testing.T) {
 		}
 		e.Rejected(node, 1010) // the streams are free again
 		e.block(1020)
-		if got := e.outcomes(); len(got) != maxFollowed+1 || e.chain.open != 0 {
-			t.Fatalf("judged %d, %d streams open", len(got), e.chain.open)
+		got := e.outcomes()
+		if _, _, open := e.chain.follows(); len(got) != maxFollowed+1 || open != 0 {
+			t.Fatalf("judged %d, %d streams open", len(got), open)
 		}
 	})
 	run(t, func(t *testing.T, e *env) { // rejects of one Worker
