@@ -44,8 +44,9 @@ type PublicSources struct {
 // capable for it with fresh support, enough bond and no jail; reference Verifiers are never in it)
 // whose dispatch stream to this Builder is bound, while the Builder takes new orders. A Worker that
 // is stopped or cut off stops counting once its stream ends (keepalive: three missed probes). It is
-// the live online signal a gateway lists models by; the per-order gates (quota, pauses, the offer
-// gate) can still pass a counted Worker over.
+// the live online signal a gateway lists models by; FreeSlots says whether an order would be taken
+// now. Both are a snapshot: the per-order gates (quota, the offer gate) or an order that arrives
+// first can still leave an order without a Worker.
 type PublicCapacity struct {
 	// Epoch is the epoch the pools are of; PoolsReadAt when the epoch was last confirmed.
 	Epoch       uint64    `json:"epoch"`
@@ -65,6 +66,13 @@ type PublicProfileCapacity struct {
 	// a bound dispatch stream and a live standing handraise naming the profile.
 	PoolWorkers         int `json:"pool_workers"`
 	DispatchableWorkers int `json:"dispatchable_workers"`
+	// FreeSlots is how many more orders the dispatchable Workers can take from this Builder now:
+	// the free slots of their admitted handraises less the ones it already dispatched to, 0 while
+	// the chain pauses dispatch. Every Builder sees the same Workers, so counts of several
+	// Builders must not be added up. Absent when this Builder does not count slots.
+	FreeSlots *uint64 `json:"free_slots,omitempty"`
+	// Paused is set while the chain pauses new dispatch to every dispatchable Worker.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // PublicStats are this Builder's public dispatch statistics: the RTT admission threshold it

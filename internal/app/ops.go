@@ -166,7 +166,14 @@ func publicCapacity(c *dispatchdraw.Capacity, draining func() bool) *ops.PublicC
 	for _, p := range v.Profiles {
 		pc := ops.PublicProfileCapacity{ModelID: "0x" + hex.EncodeToString(p.Profile.ModelID[:]), ProfileVersion: p.Profile.Version, PoolWorkers: p.PoolMembers}
 		if accepting {
-			pc.DispatchableWorkers = p.Reachable
+			pc.DispatchableWorkers, pc.Paused = p.Reachable, p.Paused
+		}
+		if p.SlotsKnown {
+			free := uint64(0)
+			if accepting {
+				free = p.FreeSlots
+			}
+			pc.FreeSlots = &free
 		}
 		out.Profiles = append(out.Profiles, pc)
 	}

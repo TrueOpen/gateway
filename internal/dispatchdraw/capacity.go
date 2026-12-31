@@ -66,7 +66,17 @@ type ProfileCapacity struct {
 	// Reachable counts the pool members reachable now (Capacity's reachable) that, once
 	// RequireStanding was called, also hold a live standing handraise naming the profile.
 	Reachable int
+	// FreeSlots sums the free slots a new order could take now over the reachable members, and
+	// Paused is set while every reachable member is held back by a dispatch pause of the chain.
+	// Both are left zero, with SlotsKnown false, unless CountSlots was called.
+	FreeSlots  uint64
+	Paused     bool
+	SlotsKnown bool
 }
+
+// SlotCounter says how many free slots a new order of profile could take on operator now, and
+// whether the chain paused dispatch to it (its free slots are then 0).
+type SlotCounter func(operator string, profile Profile) (free uint32, paused bool)
 
 // CapacityView is what Capacity knows now.
 type CapacityView struct {
@@ -97,6 +107,7 @@ type Capacity struct {
 	height    func(context.Context) (uint64, error)
 	reachable func(operator string) bool
 	standing  func(operator string) (*taskv1.StandingHandraiseV1, bool)
+	slots     func() SlotCounter
 	now       func() time.Time
 
 	mu    sync.Mutex
@@ -118,6 +129,12 @@ func NewCapacity(epochs EpochSource, profiles ProfileLister, pools *PoolCache, h
 // handraise past its TTL). Call it before the first View.
 func (c *Capacity) RequireStanding(standing func(operator string) (*taskv1.StandingHandraiseV1, bool)) {
 	c.standing = standing
+}
+
+// CountSlots makes View also count free slots. counter is asked once per View, so one View judges
+// every member against the same state. Call it before the first View.
+func (c *Capacity) CountSlots(counter func() SlotCounter) {
+	c.slots = counter
 }
 
 // Refresh resolves the epoch at the chain head and, when it is not the one held, reads its
@@ -172,8 +189,13 @@ func (c *Capacity) View() CapacityView {
 	v := CapacityView{Epoch: c.epoch.Number, Known: c.known, ReadAt: c.at, Err: c.err}
 	pools := c.held
 	c.mu.Unlock()
+	var slots SlotCounter
+	if c.slots != nil {
+		slots = c.slots()
+	}
 	for _, pool := range pools {
-		pc := ProfileCapacity{Profile: pool.Profile, PoolMembers: len(pool.Members)}
+		pc := ProfileCapacity{Profile: pool.Profile, PoolMembers: len(pool.Members), SlotsKnown: slots != nil}
+		pausedMembers := 0
 		for _, m := range pool.Members {
 			if !c.reachable(m.OperatorAddress) {
 				continue
@@ -184,7 +206,16 @@ func (c *Capacity) View() CapacityView {
 				}
 			}
 			pc.Reachable++
+			if slots == nil {
+				continue
+			}
+			free, paused := slots(m.OperatorAddress, pool.Profile)
+			pc.FreeSlots += uint64(free)
+			if paused {
+				pausedMembers++
+			}
 		}
+		pc.Paused = pausedMembers > 0 && pausedMembers == pc.Reachable
 		v.Profiles = append(v.Profiles, pc)
 	}
 	return v

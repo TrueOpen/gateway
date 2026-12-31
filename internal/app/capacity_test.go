@@ -104,6 +104,35 @@ func TestPublicCapacityCountsConnectedWorkersOnly(t *testing.T) {
 			t.Fatalf("json %s lacks %s", raw, field)
 		}
 	}
+	if strings.Contains(string(raw), "free_slots") || strings.Contains(string(raw), "paused") {
+		t.Fatalf("slots published without a counter: %s", raw)
+	}
+	draining = false
+	free, paused := uint32(3), false
+	c.CountSlots(func() dispatchdraw.SlotCounter {
+		return func(op string, p dispatchdraw.Profile) (uint32, bool) {
+			if op != capWorker || p != capProfile {
+				t.Fatalf("asked for %s %+v", op, p)
+			}
+			return free, paused
+		}
+	})
+	if p := publicCapacity(c, isDraining).Profiles[0]; p.FreeSlots == nil || *p.FreeSlots != 3 || p.Paused {
+		t.Fatalf("free slots: %+v", p)
+	}
+	free, paused = 0, true
+	p = publicCapacity(c, isDraining).Profiles[0]
+	if p.FreeSlots == nil || *p.FreeSlots != 0 || !p.Paused || p.DispatchableWorkers != 1 {
+		t.Fatalf("paused: %+v", p)
+	}
+	raw, _ = json.Marshal(p)
+	if !strings.Contains(string(raw), `"free_slots":0`) || !strings.Contains(string(raw), `"paused":true`) {
+		t.Fatalf("json %s", raw)
+	}
+	free, paused, draining = 2, false, true
+	if p := publicCapacity(c, isDraining).Profiles[0]; p.FreeSlots == nil || *p.FreeSlots != 0 {
+		t.Fatalf("a draining Builder publishes free slots: %+v", p)
+	}
 	if publicCapacity(nil, nil) != nil {
 		t.Fatal("no capacity must publish none")
 	}
