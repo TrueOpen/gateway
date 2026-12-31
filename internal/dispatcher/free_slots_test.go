@@ -130,9 +130,21 @@ func TestProbeCountsNoSlotOfALimitedWorker(t *testing.T) {
 			if free, paused := e.d.SlotCounter()(op1, testProfile); free != 0 || paused != tc.paused {
 				t.Fatalf("slots of the limited Worker = %d, %v", free, paused)
 			}
+			reads := src.reads()
+			for range 100 {
+				e.d.SlotCounter()(op1, testProfile)
+				_ = e.d.Probe(context.Background(), o)
+			}
+			if n := src.reads() - reads; n != 0 {
+				t.Fatalf("counting free slots read the chain %d times", n)
+			}
 			src.set(op1, workerquota.Facts{})
-			e.clock.advance(3 * time.Second)
-			for deadline := time.Now().Add(5 * time.Second); e.d.Probe(context.Background(), o) != nil; time.Sleep(time.Millisecond) {
+			e.clock.advance(5 * time.Second)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { q.RunLimited(ctx); close(done) }()
+			defer func() { cancel(); <-done }()
+			for deadline := time.Now().Add(10 * time.Second); e.d.Probe(context.Background(), o) != nil; time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the Worker does not count again after the limit was lifted")
 				}

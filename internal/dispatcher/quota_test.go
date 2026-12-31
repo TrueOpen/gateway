@@ -21,6 +21,13 @@ type quotaSource struct {
 	mu    sync.Mutex // for set; tests that write facts directly do so before anything reads
 	facts map[string]workerquota.Facts
 	err   error
+	calls int
+}
+
+func (s *quotaSource) reads() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
 }
 
 func (s *quotaSource) set(operator string, f workerquota.Facts) {
@@ -32,6 +39,7 @@ func (s *quotaSource) set(operator string, f workerquota.Facts) {
 func (s *quotaSource) WorkerQuota(_ context.Context, operator string) (workerquota.Facts, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.calls++
 	if s.err != nil {
 		return workerquota.Facts{}, s.err
 	}
