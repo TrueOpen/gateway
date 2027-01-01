@@ -144,6 +144,8 @@ type Store struct {
 	// metadata write that references a blob reports it to each (see noteBlobReferenced).
 	blobWatchMu sync.Mutex
 	blobWatches map[*blobWatch]struct{}
+	// collectPace holds back the blob collections removals start.
+	collectPace collectPace
 }
 
 func (s *Store) ChunkSize() uint64 { return s.cfg.ChunkSizeBytes }
