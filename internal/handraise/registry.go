@@ -50,7 +50,7 @@ var (
 	// handraise_issued_height_tolerance_blocks. It is not the Cortex's fault, leaves no trace and
 	// does not end the stream. When the chain node is behind by a bounded number of blocks, the
 	// handraise is held and judged again once the height is reached (RunAhead).
-	ErrAhead = errors.New("HANDRAISE_AHEAD_OF_CHAIN")
+	ErrAhead error = &refusal{text: "HANDRAISE_AHEAD_OF_CHAIN", reason: "AHEAD_OF_CHAIN"}
 
 	// ErrChainUnavailable means a chain read Accept needs failed (height, CORTEX service key,
 	// candidate pool membership or profile support). The handraise is neither a verdict nor a trace;
@@ -312,7 +312,7 @@ func (r *Registry) accept(ctx context.Context, operator string, got *held, heldB
 		return fmt.Errorf("%w: read chain height: %w", ErrChainUnavailable, err)
 	}
 	if h.GetExpiryHeight() < height {
-		return fmt.Errorf("%w: handraise expiring at %d is behind chain height %d", ErrInvalid, h.GetExpiryHeight(), height)
+		return fmt.Errorf("%w: handraise expiring at %d is behind chain height %d", errExpired, h.GetExpiryHeight(), height)
 	}
 	if tolerance := r.opts.Config.HandraiseIssuedHeightToleranceBlocks; h.GetIssuedHeight() > height+tolerance {
 		r.hold(operator, got, height)
@@ -408,36 +408,36 @@ func (r *Registry) Withdraw(operator string) bool {
 func (r *Registry) checkShape(operator string, h *taskv1.StandingHandraiseV1) (*held, error) {
 	switch {
 	case h == nil || h.GetMember() == nil:
-		return nil, fmt.Errorf("%w: handraise without a member", ErrInvalid)
+		return nil, fmt.Errorf("%w: handraise without a member", errMalformed)
 	case h.GetSchemaVersion() != standingSchemaVersion:
-		return nil, fmt.Errorf("%w: schema_version %d", ErrInvalid, h.GetSchemaVersion())
+		return nil, fmt.Errorf("%w: schema_version %d", errMalformed, h.GetSchemaVersion())
 	case h.GetChainId() != r.opts.ChainID:
-		return nil, fmt.Errorf("%w: handraise for chain %q", ErrInvalid, h.GetChainId())
+		return nil, fmt.Errorf("%w: handraise for chain %q", errMalformed, h.GetChainId())
 	case h.GetBuilderAddress() != r.opts.BuilderAddress:
-		return nil, fmt.Errorf("%w: handraise addressed to another Builder", ErrInvalid)
+		return nil, fmt.Errorf("%w: handraise addressed to another Builder", errMalformed)
 	case h.GetMember().GetOperatorAddress() != operator:
-		return nil, fmt.Errorf("%w: handraise member is not the stream operator", ErrInvalid)
+		return nil, fmt.Errorf("%w: handraise member is not the stream operator", errMalformed)
 	case h.GetExpiryHeight() < h.GetIssuedHeight():
-		return nil, fmt.Errorf("%w: expiry_height before issued_height", ErrInvalid)
+		return nil, fmt.Errorf("%w: expiry_height before issued_height", errMalformed)
 	case h.GetServiceAuthorizationNonce() == 0:
-		return nil, fmt.Errorf("%w: handraise without service_authorization_nonce", ErrInvalid)
+		return nil, fmt.Errorf("%w: handraise without service_authorization_nonce", errMalformed)
 	case len(h.GetServiceSignature()) != signatureLen:
-		return nil, fmt.Errorf("%w: service_signature must be %d bytes", ErrInvalid, signatureLen)
+		return nil, fmt.Errorf("%w: service_signature must be %d bytes", errMalformed, signatureLen)
 	case len(h.GetProfiles()) == 0 && h.GetFreeSlotCount() != 0:
-		return nil, fmt.Errorf("%w: handraise without profiles offers free slots; only a withdrawal (free_slot_count 0) has no profiles", ErrInvalid)
+		return nil, fmt.Errorf("%w: handraise without profiles offers free slots; only a withdrawal (free_slot_count 0) has no profiles", errMalformed)
 	}
 	for i := 1; i < len(h.GetProfiles()); i++ {
 		if compareProfiles(h.GetProfiles()[i-1], h.GetProfiles()[i]) >= 0 {
-			return nil, fmt.Errorf("%w: profiles must be in strictly ascending (model_id, profile_version) order", ErrInvalid)
+			return nil, fmt.Errorf("%w: profiles must be in strictly ascending (model_id, profile_version) order", errMalformed)
 		}
 	}
 	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(h)
 	if err != nil {
-		return nil, fmt.Errorf("%w: encode handraise: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: encode handraise: %v", errMalformed, err)
 	}
 	digest, err := dispatch.SigningDigest(standingName, raw)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %v", errMalformed, err)
 	}
 	return &held{msg: proto.Clone(h).(*taskv1.StandingHandraiseV1), raw: raw, digest: digest, receivedAt: r.now()}, nil
 }
@@ -455,7 +455,7 @@ func (r *Registry) checkOrder(operator string, got *held) (done bool, err error)
 		return true, nil
 	}
 	if mark, seen := r.watermark[operator]; seen && !orderOf(got.msg).after(mark) {
-		return false, fmt.Errorf("%w: handraise (%d, %d) is not newer than the newest accepted (%d, %d)", ErrInvalid,
+		return false, fmt.Errorf("%w: handraise (%d, %d) is not newer than the newest accepted (%d, %d)", errNotNewer,
 			got.msg.GetIssuedHeight(), got.msg.GetHandraiseNonce(), mark.issued, mark.nonce)
 	}
 	if !ok {
@@ -464,7 +464,7 @@ func (r *Registry) checkOrder(operator string, got *held) (done bool, err error)
 	// Half the minimum change interval tolerates jitter between the Cortex clock and arrival.
 	minGap := time.Duration(r.opts.Config.HandraiseMinChangeIntervalMs) * time.Millisecond / 2
 	if got.receivedAt.Sub(cur.receivedAt) < minGap {
-		return false, fmt.Errorf("%w: handraise re-signed faster than handraise_min_change_interval_ms", ErrInvalid)
+		return false, fmt.Errorf("%w: handraise re-signed faster than handraise_min_change_interval_ms", errResignTooFast)
 	}
 	return false, nil
 }
@@ -475,30 +475,33 @@ func (r *Registry) checkOrder(operator string, got *held) (done bool, err error)
 func (r *Registry) verify(ctx context.Context, operator string, got *held) error {
 	pub, nonce, err := r.opts.Keys.CurrentCortexKey(ctx, operator)
 	if errors.Is(err, servicekey.ErrUnavailable) {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+		return fmt.Errorf("%w: %w", errKeyUnusable, err)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: read current CORTEX service key: %w", ErrChainUnavailable, err)
 	}
 	if got.msg.GetServiceAuthorizationNonce() != nonce {
-		return fmt.Errorf("%w: service_authorization_nonce %d is not the current %d", ErrInvalid,
+		return fmt.Errorf("%w: service_authorization_nonce %d is not the current %d", errKeyNotCurrent,
 			got.msg.GetServiceAuthorizationNonce(), nonce)
 	}
 	if err := dispatch.VerifyDigestSignature(pub, got.digest[:], got.msg.GetServiceSignature()); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		return fmt.Errorf("%w: %v", errBadSignature, err)
 	}
 	if isWithdrawal(got.msg) {
 		return nil
 	}
 	member, err := r.opts.Pool.IsEligibleMember(ctx, got.msg.GetMember())
-	if errors.Is(err, ErrInvalidSnapshot) || errors.Is(err, ErrVerifierLocked) {
-		return fmt.Errorf("%w: %w", ErrNotEligible, err)
+	if errors.Is(err, ErrInvalidSnapshot) {
+		return fmt.Errorf("%w: %w", errBadPoolRow, err)
+	}
+	if errors.Is(err, ErrVerifierLocked) {
+		return fmt.Errorf("%w: %w", errVerifierLocked, err)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: read candidate pool: %w", ErrChainUnavailable, err)
 	}
 	if !member {
-		return fmt.Errorf("%w: operator is not an eligible candidate pool member", ErrNotEligible)
+		return fmt.Errorf("%w: operator is not an eligible candidate pool member", errNotPoolMember)
 	}
 	for _, profile := range got.msg.GetProfiles() {
 		fresh, err := r.opts.Pool.HasFreshSupport(ctx, operator, profile)
@@ -506,7 +509,7 @@ func (r *Registry) verify(ctx context.Context, operator string, got *held) error
 			return fmt.Errorf("%w: read profile support: %w", ErrChainUnavailable, err)
 		}
 		if !fresh {
-			return fmt.Errorf("%w: no fresh support for model %x profile %d", ErrNotEligible,
+			return fmt.Errorf("%w: no fresh support for model %x profile %d", errNoFreshSupport,
 				profile.GetModelId(), profile.GetProfileVersion())
 		}
 	}
@@ -524,7 +527,7 @@ func (r *Registry) store(operator string, got *held, heldBack bool) error {
 		return nil
 	}
 	if mark, seen := r.watermark[operator]; seen && !orderOf(got.msg).after(mark) {
-		return fmt.Errorf("%w: a newer handraise was accepted meanwhile", ErrInvalid)
+		return fmt.Errorf("%w: a newer handraise was accepted meanwhile", errNotNewer)
 	}
 	if err := r.persistCurrent(operator, got); err != nil {
 		return err
@@ -553,7 +556,7 @@ func (r *Registry) exit(operator string, got *held, heldBack bool) error {
 		return errNoLongerHeld
 	}
 	if mark, seen := r.watermark[operator]; seen && !orderOf(got.msg).after(mark) {
-		return fmt.Errorf("%w: a newer handraise was accepted meanwhile", ErrInvalid)
+		return fmt.Errorf("%w: a newer handraise was accepted meanwhile", errNotNewer)
 	}
 	if err := r.opts.Store.WriteBatch(
 		kv.WriteOp{NS: kv.NSHandraise, Key: currentKey(operator), Delete: true},

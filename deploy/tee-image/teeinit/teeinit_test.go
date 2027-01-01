@@ -403,3 +403,23 @@ func TestOnlyTemporaryFailuresAreRetried(t *testing.T) {
 		})
 	}
 }
+
+// The refusal line of the dispatch stream says which message and which kind of refusal; the error
+// text, which can quote the message, stays withheld.
+func TestLogFilterKeepsTheRefusalKind(t *testing.T) {
+	var out strings.Builder
+	f := newLogFilter(func(line string, _ class) { out.WriteString(line + "\n") })
+	defer served.Store(false)
+	served.Store(true)
+	fmt.Fprint(f, `{"level":"WARN","msg":"cortex dispatch stream message refused","operator":"trueopen1abc","cursor":7,`+
+		`"kind":"task.v1.StandingHandraiseV1","reason_code":"NOT_POOL_MEMBER","err":"HANDRAISE_NOT_ELIGIBLE: quoted text"}`+"\n")
+	got := out.String()
+	for _, want := range []string{`"kind":"task.v1.StandingHandraiseV1"`, `"reason_code":"NOT_POOL_MEMBER"`, `"operator":"trueopen1abc"`, `"err":"[35 bytes withheld]"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "quoted text") {
+		t.Errorf("error text reached the console: %s", got)
+	}
+}

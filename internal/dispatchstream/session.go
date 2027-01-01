@@ -370,7 +370,8 @@ func (h *Hub) handleFrame(ctx context.Context, s *session, frame *nexusv1.Dispat
 		if errors.Is(err, ErrTransient) || errors.Is(err, ErrProtocol) {
 			return err
 		}
-		h.log.Warn("cortex dispatch stream message refused", "operator", s.operator, "cursor", cursor, "err", err)
+		h.log.Warn("cortex dispatch stream message refused", "operator", s.operator, "cursor", cursor,
+			"kind", messageKind(frame), "reason_code", refusalReason(err), "err", err)
 	}
 	s.lastUplink = cursor
 	h.transport(s, &nexusv1.DispatchStreamFrameV1{
