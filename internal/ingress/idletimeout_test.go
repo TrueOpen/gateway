@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,5 +148,86 @@ func TestPausedUploadOutlivesTheIdleTimeout(t *testing.T) {
 		if err != nil || !resp.Msg.GetAccepted() || !bytes.Equal(bytes.Join(api.upload.chunks, nil), []byte("abcd")) {
 			t.Fatalf("upload: %v, %v", resp, err)
 		}
+	})
+}
+
+// http1 gives the client of idleServer HTTP/1.1 connections of its own, which it never closes for
+// being idle.
+func http1(t *testing.T) *http.Client {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, Protocols: protocols}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport}
+}
+
+func TestIdleHTTP1ConnectionsAreClosed(t *testing.T) {
+	overBothTransports(t, func(t *testing.T, secure bool) {
+		s, _, base := idleServer(t, secure)
+		client := http1(t)
+		for range 2 { // the second request needs a new connection
+			resp, err := client.Get(base + "/healthz")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.ProtoMajor != 1 || s.OpenConnections() != 1 {
+				t.Fatalf("%s, %d connections", resp.Proto, s.OpenConnections())
+			}
+			waitNoConnections(t, s)
+		}
+	})
+}
+
+// An HTTP/1.1 request that is silent for longer than the idle timeout, while it sends its body,
+// waits for the answer or reads it, still completes.
+func TestSlowHTTP1RequestsOutliveTheIdleTimeout(t *testing.T) {
+	const pause = 4 * testIdleTimeout
+	slow := WithRoute("/slow/{part}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.PathValue("part") == "answer" {
+			time.Sleep(pause)
+		}
+		_, _ = w.Write(body[:2])
+		if r.PathValue("part") == "download" {
+			w.(http.Flusher).Flush()
+			time.Sleep(pause)
+		}
+		_, _ = w.Write(body[2:])
+	}))
+	overBothTransports(t, func(t *testing.T, secure bool) {
+		s, _, base := idleServer(t, secure, slow)
+		client := http1(t)
+		var wg sync.WaitGroup
+		for _, part := range []string{"upload", "answer", "download"} {
+			wg.Go(func() {
+				body, send := io.Pipe()
+				go func() {
+					_, _ = io.WriteString(send, "ab")
+					if part == "upload" {
+						time.Sleep(pause)
+					}
+					_, _ = io.WriteString(send, "cd")
+					_ = send.Close()
+				}()
+				resp, err := client.Post(base+"/slow/"+part, "application/octet-stream", body)
+				if err != nil {
+					t.Errorf("%s: %v", part, err)
+					return
+				}
+				defer resp.Body.Close()
+				got, err := io.ReadAll(resp.Body)
+				if err != nil || resp.ProtoMajor != 1 || resp.StatusCode != http.StatusOK || string(got) != "abcd" {
+					t.Errorf("%s: %s %s %q, %v", part, resp.Proto, resp.Status, got, err)
+				}
+			})
+		}
+		wg.Wait()
+		waitNoConnections(t, s)
 	})
 }
