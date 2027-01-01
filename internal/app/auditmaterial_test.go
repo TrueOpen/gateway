@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -243,6 +244,58 @@ func TestC4KeyFetchPinsTheWorkerCertificate(t *testing.T) {
 	defer plain.Close()
 	if _, err := f.FetchAuditKey(context.Background(), auditmat.KeyTarget{Worker: "w", Endpoint: plain.URL, CertSHA256: pin[:]}, task); err == nil {
 		t.Fatal("a plaintext endpoint was accepted")
+	}
+}
+
+// A key fetch keeps no connection of its client, whether it succeeds or is refused.
+func TestC4KeyFetchClosesItsConnection(t *testing.T) {
+	key, _ := auditmaterial.NewKey()
+	mux := http.NewServeMux()
+	mux.Handle(cortexv1connect.NewAuditKeyServiceHandler(keyService{key: key}))
+	var refuse atomic.Bool
+	var open, opened atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	srv.EnableHTTP2 = true
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			open.Add(1)
+			opened.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+	pin := sha256.Sum256(srv.Certificate().Raw)
+	s, _ := signer.NewFromHex(strings.Repeat("09", 32), "trueopen")
+	f := &c4KeyFetcher{
+		ring:     servicekey.Static(s, 3),
+		chainID:  "c4-chain",
+		operator: "trueopen1rfjz7r3u8t65teavh5utquj3kwvsj983p3jclz",
+		allowed:  loopbackKeyNets(t),
+	}
+	target := auditmat.KeyTarget{Worker: "w", Endpoint: srv.URL, CertSHA256: pin[:]}
+	const calls = 5
+	for i := range 2 * calls {
+		refuse.Store(i >= calls)
+		if _, err := f.FetchAuditKey(context.Background(), target, bytes.Repeat([]byte{1}, 32)); (err != nil) != refuse.Load() {
+			t.Fatalf("fetch %d: %v", i, err)
+		}
+	}
+	if opened.Load() != 2*calls {
+		t.Fatalf("%d connections were opened, want one per fetch: %d", opened.Load(), 2*calls)
+	}
+	for deadline := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d connections are still open", open.Load(), opened.Load())
+		}
 	}
 }
 
