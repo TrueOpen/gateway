@@ -71,7 +71,11 @@ func (c *clockKeeper) start() {
 			if err = c.step(offset); err == nil {
 				c.answered = c.now() // step moved the wall clock
 				c.record(0)
-				c.logf("clock set, it was %s behind", offset.Round(time.Microsecond))
+				if offset.Abs() >= clockWarn {
+					c.logf("clock ALERT: set, but it was %s behind: compare it with the newest block before opening the intake", offset.Round(time.Millisecond))
+				} else {
+					c.logf("clock set, it was %s behind", offset.Round(time.Microsecond))
+				}
 				return
 			}
 		}

@@ -119,6 +119,7 @@ func TestClockAtStart(t *testing.T) {
 	}{
 		{"slow", 496 * time.Millisecond, nil, "step 496ms", "clock set"},
 		{"fast", -499 * time.Millisecond, nil, "step -499ms", "clock set"},
+		{"far off", 7 * time.Second, nil, "step 7s", "clock ALERT: set"},
 		{"no answer", 0, errors.New("no answer"), "", "clock not set"},
 		{"absurd", 2 * time.Hour, nil, "", "clock not set"},
 	} {
