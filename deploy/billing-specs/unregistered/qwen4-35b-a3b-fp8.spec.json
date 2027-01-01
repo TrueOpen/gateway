@@ -1,0 +1,38 @@
+{
+ "_source": {
+  "hf_repo": "Qwen/Qwen4-35B-A3B-FP8",
+  "hf_commit": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+  "tokenizer_json_sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+  "manifest_tokenizer_json_sha256": null,
+  "files_sha256": {
+   "tokenizer-compat/tokenizer.json": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+   "tiktoken.model": "8dde380a6405e935f5de16a99eb61c824f3f814dd1ed298784c72babb7a03cdd",
+   "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7",
+   "tokenization_qwen4.py": "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18",
+   "tokenizer_config.json": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+   "generation_config.json": "fd7aeda4b1c5c23c80381ab32a06bde66a1da9a0266a3ae75eff7395c83a09fc",
+   "config.json": "fd8c8182b75563f52bec557fabaa54b451dbb2a34ae80e2d641cf1c3ea51e70f"
+  },
+  "prompt_template_overhead_tokens_basis": "Qwen4: measured 2026-12-28 on vLLM 0.36.0 up to 39 tokens over the payload bytes (one parameterless tool, every reasoning effort); without tools the payload is always longer. 64 is the Builder's floor."
+ },
+ "profiles": [
+  {
+   "_registration": "not registered; placeholder id",
+   "model_id": "UNREGISTERED-Qwen/Qwen4-35B-A3B-FP8",
+   "profile_version": 1,
+   "tokenizer_json_path": "qwen4-35b-a3b-fp8.tokenizer.json",
+   "tokenizer_sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+   "hf_repo": "Qwen/Qwen4-35B-A3B-FP8",
+   "hf_revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+   "stop_token_ids": [
+    248044,
+    248046
+   ],
+   "prompt_template_overhead_tokens": 64,
+   "rule_version": 1,
+   "reasoning_parser": "qwen3@1",
+   "starts_in_reasoning_block": true,
+   "tool_call_parser": "qwen3_coder@1"
+  }
+ ]
+}
