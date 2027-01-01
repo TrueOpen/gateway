@@ -40,6 +40,8 @@ func TestBusDeliversEveryBlockOnceAcrossChainNodeChanges(t *testing.T) {
 				c.mu.Lock()
 				defer c.mu.Unlock()
 				fmt.Fprintf(w, `{"result":{"node_info":{"network":%q,"other":{"tx_index":"on"}},"sync_info":{"latest_block_height":"%d"}}}`, c.chainID, c.tip+1)
+			case "/grpc/cosmos.auth.v1beta1.Query/Params":
+				w.Header().Set("Grpc-Status", "0")
 			default:
 				c.ServeHTTP(w, r)
 			}

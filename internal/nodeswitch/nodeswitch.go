@@ -8,13 +8,18 @@
 // a node that stops answering or falls more than MaxLag blocks behind the best
 // configured node, and goes back to the first one after it has kept up for
 // ReturnAfter. It moves only to a node that has every block the node in use is
-// known to have, so a reader does not see the chain go back. When no node is
+// known to have, so a reader does not see the chain go back; when the chain
+// stands still, a node at the same height will do. It does not move to a node
+// that had another state at the last height of the one in use. When no node is
 // better, it stays: what the process does about a chain node that is behind
 // (it stops taking work) is unchanged.
 package nodeswitch
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,6 +57,18 @@ const (
 	// unseenBlocks is added to the last height read from a node that no longer
 	// answers: it may have served a few more blocks after that reading.
 	unseenBlocks = 5
+	// stillAfter is how long a node must have stayed at one height, and the one
+	// in use must have been silent, before no later block is taken to exist.
+	// Then nothing unseen is allowed for: a chain that has stopped would
+	// otherwise hold every reader on a dead node.
+	stillAfter = 15 * time.Second
+	// stateRetry is the wait before a state query is asked again that met the
+	// moment in which a block is being committed.
+	stateRetry = 150 * time.Millisecond
+	// statePath is a small query of the committed state. A node that was
+	// restarted while the chain stands still answers /abci_info but no state
+	// query until its next block.
+	statePath = "/cosmos.auth.v1beta1.Query/Params"
 )
 
 // Node is one chain node: its CometBFT RPC and gRPC base URLs, each with the
@@ -90,11 +107,36 @@ type node struct {
 	leave      context.CancelFunc
 	rpc, grpc  *url.URL
 	inflight   atomic.Int64
-	height     uint64 // last height read from it
+	height     uint64    // last height read from it
+	hash       string    // application hash at that height
+	since      time.Time // when that height was first read
 	readAt     time.Time
 	answered   bool // the last poll got a height
 	identityAt time.Time
 	err        error
+	// served is the greatest height this process had an answer from.
+	served atomic.Uint64
+}
+
+// answeredAt notes the height an answer of n was given at: the one the
+// application names in its response header, or the block that was asked for.
+func (n *node) answeredAt(resp *http.Response, u *url.URL) {
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	for _, v := range []string{resp.Header.Get("X-Cosmos-Block-Height"), strings.Trim(u.Query().Get("height"), `"`)} {
+		if h, err := strconv.ParseUint(v, 10, 64); err == nil {
+			n.sawHeight(h)
+		}
+	}
+}
+
+func (n *node) sawHeight(h uint64) {
+	for {
+		if seen := n.served.Load(); h <= seen || n.served.CompareAndSwap(seen, h) {
+			return
+		}
+	}
 }
 
 // Switch is the RoundTripper. Run must be running for it to move.
@@ -225,6 +267,7 @@ func (s *Switch) RoundTrip(req *http.Request) (*http.Response, error) {
 		c.end()
 		return nil, err
 	}
+	n.answeredAt(resp, req.URL)
 	resp.Request = req
 	c.ReadCloser = resp.Body
 	resp.Body = c
@@ -393,7 +436,7 @@ func near(n *node, best uint64) bool { return n.answered && best-n.height <= clo
 // read updates n's height. A node of another chain, or without a transaction
 // index, counts as not answering.
 func (s *Switch) read(ctx context.Context, n *node) {
-	h, err := s.height(ctx, n)
+	h, hash, err := s.height(ctx, n)
 	now := s.cfg.Now()
 	if err == nil && (!n.answered || h < n.height || now.Sub(n.identityAt) >= identityEvery) {
 		if err = s.identify(ctx, n); err == nil {
@@ -408,7 +451,13 @@ func (s *Switch) read(ctx context.Context, n *node) {
 	}
 	n.answered, n.err = err == nil, err
 	if err == nil {
-		n.height, n.readAt = h, now
+		if h != n.height {
+			n.since = now
+		}
+		if h < n.height { // the node's chain went back
+			n.served.Store(h)
+		}
+		n.height, n.hash, n.readAt = h, hash, now
 	}
 }
 
@@ -421,12 +470,21 @@ func (s *Switch) move(ctx context.Context, to int, why string) bool {
 	for end := time.Now().Add(drainWait); from.inflight.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
-	floor := from.height + unseenBlocks
-	if h, err := s.height(ctx, from); err == nil {
-		floor = max(from.height, h)
+	last, lastHash, now := from.height, from.hash, s.cfg.Now()
+	floor := max(last, from.served.Load())
+	if h, hash, err := s.height(ctx, from); err == nil {
+		last, lastHash = h, hash
+		floor = max(floor, h)
+	} else if target.since.IsZero() || now.Sub(target.since) < stillAfter || now.Sub(from.readAt) < stillAfter {
+		floor = max(floor, last+unseenBlocks)
 	}
 	for end := time.Now().Add(catchUpWait); ; time.Sleep(50 * time.Millisecond) {
-		h, err := s.height(ctx, target)
+		h, hash, err := s.height(ctx, target)
+		if err == nil && h >= floor && s.differs(ctx, target, h, hash, last, lastHash) {
+			s.cfg.Logger.Error("chain node not changed: the other node has another state of the chain than the one in use", "component", "chain_node_switch",
+				"from", s.current, "to", to, "height", last, "hash", lastHash, "alert", "chain_node_state_differs", "failed_changes", s.gaveUp(to))
+			return false
+		}
 		if err == nil && h >= floor {
 			s.moved(to, h, why)
 			return true
@@ -437,6 +495,27 @@ func (s *Switch) move(ctx context.Context, to int, why string) bool {
 			return false
 		}
 	}
+}
+
+// differs reports that n, which has committed height h with hash, had another
+// application state than wantHash at height want. The state at an earlier
+// height is in the header of the block after it; without an answer about it,
+// nothing is known to differ.
+func (s *Switch) differs(ctx context.Context, n *node, h uint64, hash string, want uint64, wantHash string) bool {
+	if h > want {
+		var r struct {
+			Result struct {
+				Header struct {
+					AppHash string `json:"app_hash"`
+				} `json:"header"`
+			} `json:"result"`
+		}
+		if err := get(ctx, n, fmt.Sprintf("/header?height=%d", want+1), &r); err != nil {
+			return false
+		}
+		hash = strings.ToUpper(r.Result.Header.AppHash)
+	}
+	return h >= want && hash != "" && wantHash != "" && hash != wantHash
 }
 
 // gaveUp counts a change that failed and spaces the next try: every try holds
@@ -501,24 +580,25 @@ func (s *Switch) Failed() uint64 {
 	return s.failed
 }
 
-// height is the height n's application has committed (/abci_info; /status
+// height is the height n's application has committed and its hash (/abci_info; /status
 // loads the validator set and is much dearer).
-func (s *Switch) height(ctx context.Context, n *node) (uint64, error) {
+func (s *Switch) height(ctx context.Context, n *node) (uint64, string, error) {
 	var r struct {
 		Result struct {
 			Response struct {
-				LastBlockHeight string `json:"last_block_height"`
+				LastBlockHeight  string `json:"last_block_height"`
+				LastBlockAppHash []byte `json:"last_block_app_hash"`
 			} `json:"response"`
 		} `json:"result"`
 	}
 	if err := get(ctx, n, "/abci_info", &r); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	h, err := strconv.ParseUint(r.Result.Response.LastBlockHeight, 10, 64)
 	if err != nil || h == 0 {
-		return 0, fmt.Errorf("no committed height in /abci_info")
+		return 0, "", fmt.Errorf("no committed height in /abci_info")
 	}
-	return h, nil
+	return h, strings.ToUpper(hex.EncodeToString(r.Result.Response.LastBlockAppHash)), nil
 }
 
 func (s *Switch) identify(ctx context.Context, n *node) error {
@@ -540,6 +620,41 @@ func (s *Switch) identify(ctx context.Context, n *node) error {
 	}
 	if got := r.Result.NodeInfo.Other.TxIndex; got != "on" {
 		return fmt.Errorf("it does not index transactions (tx_index is %q, not \"on\"), so the result of a submission cannot be read from it", got)
+	}
+	err := serves(ctx, n)
+	if err != nil && n.err == nil && strings.Contains(err.Error(), "invalid height") {
+		time.Sleep(stateRetry)
+		err = serves(ctx, n)
+	}
+	if err != nil {
+		return fmt.Errorf("it does not answer a query of its state: %w", err)
+	}
+	return nil
+}
+
+// serves asks n for its account parameters: an empty gRPC request, of whose
+// answer only the outcome matters.
+func serves(ctx context.Context, n *node) error {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.grpc.String()+statePath, bytes.NewReader(make([]byte, 5)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/grpc")
+	req.Header.Set("Te", "trailers")
+	resp, err := n.GRPCTransport.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		return err
+	}
+	// An answer without a message has its outcome in the header.
+	of := func(k string) string { return cmp.Or(resp.Trailer.Get(k), resp.Header.Get(k)) }
+	if code := of("Grpc-Status"); resp.StatusCode != http.StatusOK || code != "0" {
+		return fmt.Errorf("%s answered %s, grpc status %q: %s", statePath, resp.Status, code, of("Grpc-Message"))
 	}
 	return nil
 }
