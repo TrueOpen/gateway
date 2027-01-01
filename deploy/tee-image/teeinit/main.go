@@ -80,6 +80,9 @@ func run() error {
 	if err := setupNetwork(); err != nil {
 		return fmt.Errorf("network: %w", err)
 	}
+	clock := newClockKeeper()
+	clock.start()
+	go clock.follow()
 	inputs, err := readOperatorInputs()
 	if err != nil {
 		return fmt.Errorf("operator inputs: %w", err)

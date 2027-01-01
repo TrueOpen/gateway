@@ -178,9 +178,9 @@ func heartbeat() {
 
 func heartbeatLine() string {
 	mem := meminfo()
-	return fmt.Sprintf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s mem_cached_kb=%s mem_shmem_kb=%s mem_anon_kb=%s load1=%s log_lines_dropped=%d intake=%s",
+	return fmt.Sprintf("heartbeat uptime_s=%s nexus_restarts=%d mem_available_kb=%s mem_cached_kb=%s mem_shmem_kb=%s mem_anon_kb=%s load1=%s log_lines_dropped=%d intake=%s clock_offset_ms=%s",
 		firstField("/proc/uptime"), nexusRestarts.Load(), mem("MemAvailable"), mem("Cached"), mem("Shmem"), mem("AnonPages"),
-		firstField("/proc/loadavg"), out.droppedLines(), currentIntake())
+		firstField("/proc/loadavg"), out.droppedLines(), currentIntake(), clockOffsetMS())
 }
 
 // guarded runs one report. teeinit is process 1: a panic that left it would restart the whole VM, so

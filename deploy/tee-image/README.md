@@ -233,6 +233,17 @@ file descriptors, connection counts, the size and the used bytes of the file sys
 the age of the newest block and of the blocks not handled yet. That port cannot be reached from outside, and only numbers
 with a name on teeinit's own list are printed.
 
+`clock_offset_ms` in the heartbeat is how far the clock was behind Google's time at the last measurement (negative: ahead).
+teeinit sets the clock once before nexus starts, asking only the metadata server (`169.254.169.254`, UDP 123), and then measures
+every minute and slews it by at most 0.5 ms a second. It never jumps while nexus runs. Without an answer, or when the answer is an
+hour or more away, the machine keeps its own time and orders are taken as before. `clock ALERT:` lines report an offset of a second
+or more, ten minutes without an answer, and an answer that was not believed.
+
+Close the intake before every restart, and open it again only after comparing the clock with the time of the newest block: they
+must be less than five seconds apart. If a running machine is two seconds off, close the intake, wait until no order and no audit
+material is open, and restart it. Do not let it get further: Workers refuse audit material requests that are two minutes off, so
+open material would never be settled, and a restart loses the material keys, which are only in memory.
+
 `mem_cached_kb` includes the memory file systems, which hold nexus's data directory; `mem_shmem_kb` is that part. The kernel
 can take back the rest of the cache but not this part, so a data directory that keeps growing shows as a growing
 `mem_shmem_kb`, not in `mem_anon_kb` or `rss_bytes`.
